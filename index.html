@@ -363,9 +363,9 @@
     pointer-events: none;
   }
   .menu-btn {
-    background: transparent !important;
-    border: none !important;
-    box-shadow: none !important;
+    background: transparent;
+    border: none;
+    box-shadow: none;
     color: #fff;
     cursor: pointer;
     padding: 6px 18px;
@@ -381,13 +381,11 @@
   #btnRide {
     font-size: clamp(46px, 10vw, 82px);
     color: #ffffff;
-    -webkit-text-stroke: 0;
     margin-bottom: 6px;
   }
   .sub-menu-btn {
     font-size: clamp(22px, 4.5vw, 34px);
     color: #ffffff;
-    -webkit-text-stroke: 0;
   }
   .sub-modal {
     position: fixed;
@@ -642,9 +640,9 @@
       <div class="setting-slider-row">
         <div class="setting-slider-head">
           <label for="domeYawSlider">Rotasi Dome Earth</label>
-          <span class="setting-slider-val" id="domeYawVal">90°</span>
+          <span class="setting-slider-val" id="domeYawVal">270°</span>
         </div>
-        <input type="range" id="domeYawSlider" class="setting-slider" min="0" max="360" step="1" value="90">
+        <input type="range" id="domeYawSlider" class="setting-slider" min="0" max="360" step="1" value="270">
       </div>
     </div>
     <button class="close-sub-btn" id="btnCloseSettings">KEMBALI</button>
@@ -702,23 +700,33 @@
     pedalPulseTimer: 0,
     braking: false,
     brakePulseTimer: 0,
-    onGrass: false,
     grounded: true,
     landingCompress: 0,
     rampCooldown: 0,
     started: false,
     paused: false,
-    finished: false,
     crashed: false,
+    crashType: 'BARRIER',
+    crashSide: 1,
     crashTimer: 0,
     crashModalShown: false,
+    camThrowActive: false,
+    camThrowProgress: 0,
+    camThrowDuration: 0.65,
+    camThrowStartX: 0,
+    camThrowStartY: 0,
+    camThrowStartZ: 0,
+    camThrowTargetX: 0,
+    camThrowTargetY: 0,
+    camThrowTargetZ: 0,
+    camThrowArc: 0.65,
     audioEnabled: true,
     customDomeActive: false,
     fogEnabled: false,
     gameSharpness: 140,
     fovDeg: 94,
     domePitchDeg: 0,
-    domeYawDeg: -90
+    domeYawDeg: 270
   };
 
   const keys = { left: false, right: false, up: false, down: false };
@@ -729,9 +737,6 @@
   let audioCtx = null;
   let masterGain = null;
   let birdBusGain = null;
-  let birdEchoDelay = null;
-  let birdEchoFeedback = null;
-  let birdEchoFilter = null;
   let windGain = null;
   let windFilter = null;
   let clickTimer = 0;
@@ -763,14 +768,14 @@
     birdBusGain = audioCtx.createGain();
     birdBusGain.gain.value = 0.42;
 
-    birdEchoDelay = audioCtx.createDelay(1.2);
+    const birdEchoDelay = audioCtx.createDelay(1.2);
     birdEchoDelay.delayTime.value = 0.34;
 
-    birdEchoFilter = audioCtx.createBiquadFilter();
+    const birdEchoFilter = audioCtx.createBiquadFilter();
     birdEchoFilter.type = 'lowpass';
     birdEchoFilter.frequency.value = 1750;
 
-    birdEchoFeedback = audioCtx.createGain();
+    const birdEchoFeedback = audioCtx.createGain();
     birdEchoFeedback.gain.value = 0.36;
 
     const birdEchoWetGain = audioCtx.createGain();
@@ -907,15 +912,15 @@
 
   function updateAudio(dt) {
     if (!audioCtx || !windGain || !windFilter || !masterGain) return;
-    if (!state.audioEnabled || state.finished || state.paused) {
+    if (!state.audioEnabled || state.paused) {
       windGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.08);
       return;
     }
     masterGain.gain.setTargetAtTime(AUDIO_BOOST, audioCtx.currentTime, 0.05);
 
     const speedRatio = Math.min(1, state.speed / 30);
-    const targetGain = state.onGrass ? 0.65 * speedRatio : 0.38 * speedRatio;
-    const targetFreq = state.onGrass ? 170 + speedRatio * 230 : 280 + speedRatio * 760;
+    const targetGain = 0.38 * speedRatio;
+    const targetFreq = 280 + speedRatio * 760;
 
     windGain.gain.setTargetAtTime(targetGain, audioCtx.currentTime, 0.06);
     windFilter.frequency.setTargetAtTime(targetFreq, audioCtx.currentTime, 0.06);
@@ -954,9 +959,8 @@
   const scene = new THREE.Scene();
   const defaultFogHex = 0xb2b9a8;
   const sceneFogColor = new THREE.Color(defaultFogHex);
-  scene.fog = new THREE.FogExp2(defaultFogHex, 0.0056);
 
-  const camera = new THREE.PerspectiveCamera(90, window.innerWidth / window.innerHeight, 0.08, 1800);
+  const camera = new THREE.PerspectiveCamera(90, window.innerWidth / window.innerHeight, 0.08, 1600);
 
   const hemiLight = new THREE.HemisphereLight(0x6e8cb0, 0x0d1609, 0.34);
   scene.add(hemiLight);
@@ -991,24 +995,8 @@
     colCanvas.height = size;
     const ctx = colCanvas.getContext('2d');
 
-    const bumpCanvas = document.createElement('canvas');
-    bumpCanvas.width = size;
-    bumpCanvas.height = size;
-    const bCtx = bumpCanvas.getContext('2d');
-
-    const roughCanvas = document.createElement('canvas');
-    roughCanvas.width = size;
-    roughCanvas.height = size;
-    const rCtx = roughCanvas.getContext('2d');
-
     ctx.fillStyle = '#9a968e';
     ctx.fillRect(0, 0, size, size);
-
-    bCtx.fillStyle = '#7e7e7e';
-    bCtx.fillRect(0, 0, size, size);
-
-    rCtx.fillStyle = '#dcdcdc';
-    rCtx.fillRect(0, 0, size, size);
 
     for (let p = 0; p < 95; p++) {
       const px = Math.random() * size;
@@ -1019,11 +1007,6 @@
       ctx.beginPath();
       ctx.ellipse(px, py, rx, ry, Math.random() * Math.PI, 0, Math.PI * 2);
       ctx.fill();
-
-      rCtx.fillStyle = 'rgba(95, 95, 95, 0.35)';
-      rCtx.beginPath();
-      rCtx.ellipse(px, py, rx * 0.85, ry * 0.85, Math.random() * Math.PI, 0, Math.PI * 2);
-      rCtx.fill();
     }
 
     for (let i = 0; i < 18000; i++) {
@@ -1036,10 +1019,6 @@
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fill();
-
-      const bVal = dark ? (45 + Math.floor(Math.random() * 50)) : (165 + Math.floor(Math.random() * 80));
-      bCtx.fillStyle = `rgb(${bVal},${bVal},${bVal})`;
-      bCtx.fillRect(x, y, r * 1.15, r * 1.15);
     }
 
     for (let n = 0; n < 3200; n++) {
@@ -1053,12 +1032,6 @@
       ctx.moveTo(nx, ny);
       ctx.lineTo(nx + Math.cos(ang) * len, ny + Math.sin(ang) * len);
       ctx.stroke();
-
-      bCtx.strokeStyle = 'rgba(195, 195, 195, 0.45)';
-      bCtx.beginPath();
-      bCtx.moveTo(nx, ny);
-      bCtx.lineTo(nx + Math.cos(ang) * len, ny + Math.sin(ang) * len);
-      bCtx.stroke();
     }
 
     for (let s = 0; s < 42; s++) {
@@ -1066,8 +1039,6 @@
       const w = 2 + Math.random() * 5;
       ctx.fillStyle = 'rgba(55, 48, 42, 0.28)';
       ctx.fillRect(sx, 0, w, size);
-      bCtx.fillStyle = 'rgba(45, 45, 45, 0.42)';
-      bCtx.fillRect(sx, 0, w, size);
     }
 
     const maxAniso = renderer.capabilities.getMaxAnisotropy ? renderer.capabilities.getMaxAnisotropy() : 4;
@@ -1078,114 +1049,7 @@
     map.anisotropy = maxAniso;
     map.encoding = THREE.sRGBEncoding;
 
-    const bumpMap = new THREE.CanvasTexture(bumpCanvas);
-    bumpMap.wrapS = THREE.RepeatWrapping;
-    bumpMap.wrapT = THREE.RepeatWrapping;
-    bumpMap.repeat.set(58, 260);
-    bumpMap.anisotropy = maxAniso;
-
-    const roughnessMap = new THREE.CanvasTexture(roughCanvas);
-    roughnessMap.wrapS = THREE.RepeatWrapping;
-    roughnessMap.wrapT = THREE.RepeatWrapping;
-    roughnessMap.repeat.set(58, 260);
-
-    return { map, bumpMap, roughnessMap };
-  }
-
-  function createBarkTexture() {
-    const c = document.createElement('canvas');
-    c.width = 256;
-    c.height = 512;
-    const ctx = c.getContext('2d');
-    ctx.fillStyle = '#382519';
-    ctx.fillRect(0, 0, 256, 512);
-
-    for (let i = 0; i < 900; i++) {
-      const x = Math.random() * 256;
-      const y = Math.random() * 512;
-      const h = 16 + Math.random() * 48;
-      const w = 2 + Math.random() * 5;
-      const tone = Math.random();
-      if (tone < 0.45) ctx.fillStyle = 'rgba(20, 12, 8, 0.65)';
-      else if (tone < 0.85) ctx.fillStyle = 'rgba(84, 58, 40, 0.52)';
-      else ctx.fillStyle = 'rgba(46, 68, 32, 0.35)';
-      ctx.fillRect(x, y, w, h);
-    }
-    const tex = new THREE.CanvasTexture(c);
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    tex.encoding = THREE.sRGBEncoding;
-    return tex;
-  }
-
-  function createPineBranchAlphaTexture() {
-    const c = document.createElement('canvas');
-    c.width = 512;
-    c.height = 512;
-    const ctx = c.getContext('2d');
-    ctx.clearRect(0, 0, 512, 512);
-
-    ctx.strokeStyle = '#3d281a';
-    ctx.lineWidth = 7;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(256, 505);
-    ctx.quadraticCurveTo(250, 270, 256, 36);
-    ctx.stroke();
-
-    const subBranches = [
-      { y: 430, len: 165, ang: -0.58 },
-      { y: 410, len: 170, ang:  0.55 },
-      { y: 340, len: 185, ang: -0.52 },
-      { y: 320, len: 180, ang:  0.50 },
-      { y: 250, len: 155, ang: -0.48 },
-      { y: 235, len: 150, ang:  0.46 },
-      { y: 165, len: 115, ang: -0.44 },
-      { y: 155, len: 110, ang:  0.42 },
-      { y: 95,  len: 72,  ang: -0.38 },
-      { y: 90,  len: 70,  ang:  0.38 }
-    ];
-
-    function drawNeedleSpray(ox, oy, baseAngle, spreadLen, needleCount) {
-      for (let i = 0; i < needleCount; i++) {
-        const t = i / needleCount;
-        const px = ox + Math.sin(baseAngle) * spreadLen * t;
-        const py = oy - Math.cos(baseAngle) * spreadLen * t;
-        const side = i % 2 === 0 ? 1 : -1;
-        const nAng = baseAngle + side * (0.35 + Math.random() * 0.55);
-        const nLen = (18 + Math.random() * 22) * (1.0 - t * 0.35);
-
-        const tone = Math.random();
-        if (tone < 0.32) ctx.strokeStyle = '#1c3012';
-        else if (tone < 0.72) ctx.strokeStyle = '#2f4d1d';
-        else ctx.strokeStyle = '#4a6e2b';
-
-        ctx.lineWidth = 4.2;
-        ctx.beginPath();
-        ctx.moveTo(px, py);
-        ctx.lineTo(px + Math.sin(nAng) * nLen, py - Math.cos(nAng) * nLen);
-        ctx.stroke();
-      }
-    }
-
-    subBranches.forEach(sb => {
-      const endX = 256 + Math.sin(sb.ang) * sb.len;
-      const endY = sb.y - Math.cos(sb.ang) * sb.len;
-      ctx.strokeStyle = '#462f1f';
-      ctx.lineWidth = 3.5;
-      ctx.beginPath();
-      ctx.moveTo(256, sb.y);
-      ctx.lineTo(endX, endY);
-      ctx.stroke();
-
-      drawNeedleSpray(256, sb.y, sb.ang, sb.len, 130);
-    });
-
-    drawNeedleSpray(256, 480, 0, 445, 220);
-
-    const tex = new THREE.CanvasTexture(c);
-    tex.encoding = THREE.sRGBEncoding;
-    return tex;
+    return map;
   }
 
   function createFernFrondTexture() {
@@ -1324,25 +1188,35 @@
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
     tex.repeat.set(1, 14);
+    tex.encoding = THREE.sRGBEncoding;
     return tex;
   }
 
   // ==========================================
   // 5. 360° EQUIRECTANGULAR EARTH/SKY DOME + AUTO-SYNC LIGHTING & FOG
   // ==========================================
-  function createSlamet360PanoramaTexture() {
+  function createSlamet360PanoramaTexture(topHex = '#7f9fc2', midHex = '#d9c6aa', horizonHex = '#c9b495', groundHex = '#5f6753') {
     const c = document.createElement('canvas');
-    c.width = 64;
-    c.height = 32;
+    c.width = 128;
+    c.height = 64;
     const ctx = c.getContext('2d');
 
-    // Background bawaan polos bersih agar lebih ringan & rapi sebelum asset dimuat
-    ctx.fillStyle = '#c4ccd4';
+    const grad = ctx.createLinearGradient(0, 0, 0, c.height);
+    grad.addColorStop(0.00, topHex);
+    grad.addColorStop(0.38, midHex);
+    grad.addColorStop(0.50, horizonHex);
+    grad.addColorStop(0.60, groundHex);
+    grad.addColorStop(1.00, groundHex);
+    ctx.fillStyle = grad;
     ctx.fillRect(0, 0, c.width, c.height);
 
     const tex = new THREE.CanvasTexture(c);
     tex.mapping = THREE.UVMapping;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
     tex.encoding = THREE.sRGBEncoding;
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
     return tex;
   }
 
@@ -1350,14 +1224,24 @@
   pmremGenerator.compileEquirectangularShader();
 
   const SKY_PRESETS = {
-    'assets/sky_slamet_golden.jpg': { name: 'Pagi Emas', fogHex: 0xc4ccd4 },
-    'assets/sky_slamet_cerah.jpg':  { name: 'Langit Cerah', fogHex: 0xb6cad4 },
-    'assets/sky_slamet_senja.jpg':  { name: 'Senja Merona', fogHex: 0xc98b63 },
-    'assets/sky_slamet_kabut.jpg':  { name: 'Kabut Gunung', fogHex: 0xb9bfb4 }
+    'assets/sky_slamet_golden.jpg': { name: 'Pagi Emas', fogHex: 0xc9b495, grad: ['#6e8cb0', '#dfbe8f', '#c9b495', '#585f4b'] },
+    'assets/sky_slamet_cerah.jpg':  { name: 'Langit Cerah', fogHex: 0xb6cad4, grad: ['#4e86c4', '#9ec5e3', '#c8dbe4', '#56644f'] },
+    'assets/sky_slamet_senja.jpg':  { name: 'Senja Merona', fogHex: 0xc98b63, grad: ['#3a486e', '#c97d5d', '#e0a273', '#49453e'] },
+    'assets/sky_slamet_kabut.jpg':  { name: 'Kabut Gunung', fogHex: 0xb9bfb4, grad: ['#8f9a97', '#b6bdb6', '#c5cbc0', '#5e665c'] }
   };
   let currentSkyPreset = 'assets/sky_slamet_golden.jpg';
 
-  const fallbackProceduralTex = createSlamet360PanoramaTexture();
+  const fallbackTexCache = {};
+  function getPresetFallbackTex(assetPath) {
+    if (!fallbackTexCache[assetPath]) {
+      const info = SKY_PRESETS[assetPath];
+      const g = (info && info.grad) ? info.grad : ['#7f9fc2', '#d9c6aa', '#c9b495', '#5f6753'];
+      fallbackTexCache[assetPath] = createSlamet360PanoramaTexture(g[0], g[1], g[2], g[3]);
+    }
+    return fallbackTexCache[assetPath];
+  }
+
+  const fallbackProceduralTex = getPresetFallbackTex(currentSkyPreset);
   let defaultEnvRT = null;
   try {
     defaultEnvRT = pmremGenerator.fromEquirectangular(fallbackProceduralTex);
@@ -1369,21 +1253,36 @@
   let activeCustomTex = null;
   let activeCustomEnvRT = null;
 
+  function disposeActiveCustomSky() {
+    if (activeCustomTex) {
+      activeCustomTex.dispose();
+      activeCustomTex = null;
+    }
+    if (activeCustomEnvRT) {
+      activeCustomEnvRT.dispose();
+      activeCustomEnvRT = null;
+    }
+  }
+
+  // Skala -1 di sumbu X membalik normal ke dalam agar panorama tidak ter-mirror & tengah foto (u=0.5) tepat di depan (-Z) saat yaw 270°
   const skyGeo = new THREE.SphereGeometry(1350, 64, 40);
+  skyGeo.scale(-1, 1, 1);
   const skyMat = new THREE.MeshBasicMaterial({
     map: fallbackProceduralTex,
-    side: THREE.BackSide,
-    fog: false
+    side: THREE.FrontSide,
+    fog: false,
+    toneMapped: false
   });
   const skyDome = new THREE.Mesh(skyGeo, skyMat);
-  skyDome.rotation.order = 'YXZ';
-  skyDome.rotation.y = -Math.PI / 2;
+  skyDome.rotation.order = 'XYZ';
+  skyDome.rotation.y = THREE.MathUtils.degToRad(270);
   scene.add(skyDome);
 
   function applyDomeTransform() {
     if (!skyDome) return;
-    skyDome.rotation.order = 'YXZ';
-    skyDome.rotation.y = THREE.MathUtils.degToRad(state.domeYawDeg ?? -90);
+    // Urutan XYZ: rotasi yaw (Y) dulu, baru pitch (X) agar horizon naik/turun lurus di depan, bukan miring (roll)
+    skyDome.rotation.order = 'XYZ';
+    skyDome.rotation.y = THREE.MathUtils.degToRad(state.domeYawDeg ?? 270);
     skyDome.rotation.x = THREE.MathUtils.degToRad(state.domePitchDeg || 0);
     const pEl = document.getElementById('domePitchVal');
     const yEl = document.getElementById('domeYawVal');
@@ -1392,13 +1291,19 @@
   }
 
   const textureLoader = new THREE.TextureLoader();
+  let skyLoadSeq = 0;
+  let skyLoadFailed = false;
+
   function applyPresetSkyAsset(assetPath) {
     const info = SKY_PRESETS[assetPath];
     if (!info) return;
+    const seq = ++skyLoadSeq;
+    const presetFallbackTex = getPresetFallbackTex(assetPath);
     currentSkyPreset = assetPath;
     state.customDomeActive = false;
+    skyLoadFailed = false;
     state.domePitchDeg = 0;
-    state.domeYawDeg = -90;
+    state.domeYawDeg = 270;
     applyDomeTransform();
     sceneFogColor.setHex(info.fogHex);
     if (scene.fog) scene.fog.color.setHex(info.fogHex);
@@ -1406,6 +1311,10 @@
     textureLoader.load(
       assetPath,
       (loadedTex) => {
+        if (seq !== skyLoadSeq) {
+          loadedTex.dispose();
+          return;
+        }
         loadedTex.mapping = THREE.UVMapping;
         loadedTex.wrapS = THREE.RepeatWrapping;
         loadedTex.wrapT = THREE.ClampToEdgeWrapping;
@@ -1414,27 +1323,41 @@
         loadedTex.magFilter = THREE.LinearFilter;
         loadedTex.needsUpdate = true;
 
-        if (activeCustomTex && activeCustomTex !== fallbackProceduralTex) {
-          activeCustomTex.dispose();
-        }
+        const prevTex = activeCustomTex;
+        const prevEnvRT = activeCustomEnvRT;
         activeCustomTex = loadedTex;
+        activeCustomEnvRT = null;
         skyMat.map = loadedTex;
         skyMat.needsUpdate = true;
-        if (assetPath === 'assets/sky_slamet_golden.jpg') {
-          sceneFogColor.setHex(0xc9b495);
-          if (scene.fog) scene.fog.color.setHex(0xc9b495);
-        }
+        skyLoadFailed = false;
 
         try {
-          if (activeCustomEnvRT) activeCustomEnvRT.dispose();
           activeCustomEnvRT = pmremGenerator.fromEquirectangular(loadedTex);
           if (activeCustomEnvRT) scene.environment = activeCustomEnvRT.texture;
-        } catch (e) {}
+        } catch (e) {
+          activeCustomEnvRT = null;
+          if (defaultEnvRT) scene.environment = defaultEnvRT.texture;
+        }
+        if (prevTex && prevTex !== loadedTex) prevTex.dispose();
+        if (prevEnvRT) prevEnvRT.dispose();
+
+        const lbl = document.getElementById('skyPresetLabel');
+        if (lbl && !state.customDomeActive && currentSkyPreset === assetPath) {
+          lbl.textContent = info.name;
+        }
       },
       undefined,
       () => {
-        skyMat.map = fallbackProceduralTex;
+        if (seq !== skyLoadSeq) return;
+        skyLoadFailed = true;
+        skyMat.map = presetFallbackTex;
         skyMat.needsUpdate = true;
+        if (defaultEnvRT) scene.environment = defaultEnvRT.texture;
+        disposeActiveCustomSky();
+        const lbl = document.getElementById('skyPresetLabel');
+        if (lbl && !state.customDomeActive && currentSkyPreset === assetPath) {
+          lbl.textContent = `${info.name} (Gradasi)`;
+        }
       }
     );
   }
@@ -1460,13 +1383,17 @@
       const cy = 215 + (Math.random() - 0.5) * 78;
       const rx = 55 + Math.random() * 120;
       const ry = 14 + Math.random() * 26;
-      const g = ctx.createRadialGradient(cx, cy, 4, cx, cy, rx);
-      g.addColorStop(0, 'rgba(226, 230, 220, 0.24)');
-      g.addColorStop(1, 'rgba(226, 230, 220, 0.0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
-      ctx.fill();
+      for (const offset of [-1024, 0, 1024]) {
+        const ex = cx + offset;
+        if (ex + rx < 0 || ex - rx > 1024) continue;
+        const g = ctx.createRadialGradient(ex, cy, 4, ex, cy, rx);
+        g.addColorStop(0, 'rgba(226, 230, 220, 0.24)');
+        g.addColorStop(1, 'rgba(226, 230, 220, 0.0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.ellipse(ex, cy, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
     const tex = new THREE.CanvasTexture(c);
     tex.wrapS = THREE.RepeatWrapping;
@@ -1482,7 +1409,8 @@
     transparent: true,
     opacity: 0.56,
     depthWrite: false,
-    fog: false
+    fog: false,
+    toneMapped: false
   });
   const smokeVeilDome = new THREE.Mesh(new THREE.SphereGeometry(1120, 36, 24), smokeVeilMat);
   scene.add(smokeVeilDome);
@@ -1507,18 +1435,40 @@
       (gSum / count) / 255,
       (bSum / count) / 255
     );
-    col.lerp(new THREE.Color(0xb2b9a8), 0.55);
+    // Lembutkan saturasi ringan mengikuti luminansi asli agar warna senja/malam tidak tertarik ke abu-hijau
+    const lum = 0.2126 * col.r + 0.7152 * col.g + 0.0722 * col.b;
+    col.lerp(new THREE.Color(lum, lum, Math.min(1, lum * 1.02)), 0.22);
     return col;
+  }
+
+  function reportDomeUploadError(msg) {
+    const lbl = document.getElementById('skyPresetLabel');
+    if (lbl) lbl.textContent = msg;
   }
 
   const domeFileInput = document.getElementById('domeFileInput');
   domeFileInput.addEventListener('change', (e) => {
     const file = e.target.files && e.target.files[0];
     if (!file) return;
+    if (file.type && !file.type.startsWith('image/')) {
+      reportDomeUploadError('File bukan gambar');
+      domeFileInput.value = '';
+      return;
+    }
     const reader = new FileReader();
+    reader.onerror = () => {
+      reportDomeUploadError('Gagal membaca file');
+    };
     reader.onload = (ev) => {
       const img = new Image();
+      img.onerror = () => {
+        reportDomeUploadError('Gagal memuat foto');
+      };
       img.onload = () => {
+        if (!img.width || !img.height) {
+          reportDomeUploadError('Foto tidak valid');
+          return;
+        }
         const wrapCanvas = document.createElement('canvas');
         wrapCanvas.width = 2048;
         wrapCanvas.height = 1024;
@@ -1530,44 +1480,59 @@
         if (isFullEquirectangular) {
           wCtx.drawImage(img, 0, 0, 2048, 1024);
         } else {
-          wCtx.drawImage(img, 0, 0, 2048, 1024);
           const mainW = 1480;
+          const mainH = 1024;
+          const targetAspect = mainW / mainH;
+          let srcX = 0, srcY = 0, srcW = img.width, srcH = img.height;
+          if (imgAspect > targetAspect) {
+            srcW = img.height * targetAspect;
+            srcX = (img.width - srcW) * 0.5;
+          } else {
+            srcH = img.width / targetAspect;
+            srcY = (img.height - srcH) * 0.5;
+          }
+
           const startX = Math.floor((2048 - mainW) / 2);
+          const sideW = 2048 - startX - mainW;
+          const leftSliceSrcW = Math.max(1, Math.min(srcW, srcW * (startX / mainW)));
+          const rightSliceSrcW = Math.max(1, Math.min(srcW, srcW * (sideW / mainW)));
 
           wCtx.save();
           wCtx.translate(startX, 0);
           wCtx.scale(-1, 1);
-          wCtx.drawImage(img, 0, 0, startX, 1024);
+          wCtx.drawImage(img, srcX, srcY, leftSliceSrcW, srcH, 0, 0, startX, mainH);
           wCtx.restore();
 
           wCtx.save();
-          wCtx.translate(startX + mainW + (2048 - startX - mainW), 0);
+          wCtx.translate(2048, 0);
           wCtx.scale(-1, 1);
-          wCtx.drawImage(img, 0, 0, 2048 - startX - mainW, 1024);
+          wCtx.drawImage(img, srcX + srcW - rightSliceSrcW, srcY, rightSliceSrcW, srcH, 0, 0, sideW, mainH);
           wCtx.restore();
 
-          wCtx.drawImage(img, startX, 0, mainW, 1024);
+          wCtx.drawImage(img, srcX, srcY, srcW, srcH, startX, 0, mainW, mainH);
         }
 
-        if (activeCustomTex && activeCustomTex !== fallbackProceduralTex) {
-          activeCustomTex.dispose();
-        }
-        if (activeCustomEnvRT) {
-          activeCustomEnvRT.dispose();
-        }
+        skyLoadSeq++;
+        skyLoadFailed = false;
+
+        const prevTex = activeCustomTex;
+        const prevEnvRT = activeCustomEnvRT;
 
         const customTex = new THREE.CanvasTexture(wrapCanvas);
         customTex.mapping = THREE.UVMapping;
+        customTex.wrapS = THREE.RepeatWrapping;
+        customTex.wrapT = THREE.ClampToEdgeWrapping;
         customTex.encoding = THREE.sRGBEncoding;
         customTex.minFilter = THREE.LinearFilter;
         customTex.magFilter = THREE.LinearFilter;
         customTex.needsUpdate = true;
         activeCustomTex = customTex;
+        activeCustomEnvRT = null;
 
         skyMat.map = customTex;
         skyMat.needsUpdate = true;
 
-        state.domeYawDeg = -90;
+        state.domeYawDeg = 270;
         state.domePitchDeg = isFullEquirectangular ? -3 : -4;
         applyDomeTransform();
 
@@ -1575,9 +1540,17 @@
         sceneFogColor.copy(syncedFog);
         if (scene.fog) scene.fog.color.copy(syncedFog);
 
-        const customEnvRT = pmremGenerator.fromEquirectangular(customTex);
-        activeCustomEnvRT = customEnvRT;
-        scene.environment = customEnvRT.texture;
+        try {
+          const customEnvRT = pmremGenerator.fromEquirectangular(customTex);
+          activeCustomEnvRT = customEnvRT;
+          scene.environment = customEnvRT.texture;
+        } catch (err) {
+          activeCustomEnvRT = null;
+          if (defaultEnvRT) scene.environment = defaultEnvRT.texture;
+          console.warn('PMREM custom dome fallback:', err);
+        }
+        if (prevTex) prevTex.dispose();
+        if (prevEnvRT) prevEnvRT.dispose();
 
         state.customDomeActive = true;
         currentSkyPreset = 'custom';
@@ -1632,7 +1605,7 @@
   const groundTex = createSoilAndGrassTextures();
   const terrainMat = new THREE.MeshLambertMaterial({
     vertexColors: true,
-    map: groundTex.map,
+    map: groundTex,
     side: THREE.FrontSide
   });
 
@@ -1650,25 +1623,58 @@
   const colForestGrass2 = new THREE.Color(0x3a5821);
   const tempCol = new THREE.Color();
 
-  function buildTerrainGeometry(startZ) {
-    const zStep = 2.0;
-    const zCount = Math.floor(CHUNK_LEN / zStep) + 1;
-    const positions = [];
-    const uvs = [];
-    const colors = [];
-    const indices = [];
+  const TERRAIN_Z_STEP = 2.0;
+  const TERRAIN_Z_COUNT = Math.floor(CHUNK_LEN / TERRAIN_Z_STEP) + 1;
+  const TERRAIN_VERT_COUNT = TERRAIN_Z_COUNT * xCount;
 
-    for (let iz = 0; iz < zCount; iz++) {
-      const z = startZ - iz * zStep;
+  const sharedTerrainUvs = new Float32Array(TERRAIN_VERT_COUNT * 2);
+  for (let iz = 0; iz < TERRAIN_Z_COUNT; iz++) {
+    const vCoord = iz / (TERRAIN_Z_COUNT - 1);
+    for (let ix = 0; ix < xCount; ix++) {
+      const uvIdx = (iz * xCount + ix) * 2;
+      sharedTerrainUvs[uvIdx] = (xOffsets[ix] + 135) / 270;
+      sharedTerrainUvs[uvIdx + 1] = vCoord;
+    }
+  }
+  const sharedTerrainUvAttr = new THREE.BufferAttribute(sharedTerrainUvs, 2);
+
+  const sharedTerrainIndices = new Uint16Array((TERRAIN_Z_COUNT - 1) * (xCount - 1) * 6);
+  let idxPtr = 0;
+  for (let iz = 0; iz < TERRAIN_Z_COUNT - 1; iz++) {
+    for (let ix = 0; ix < xCount - 1; ix++) {
+      const a = iz * xCount + ix;
+      const b = a + 1;
+      const c = (iz + 1) * xCount + ix;
+      const d = c + 1;
+      sharedTerrainIndices[idxPtr++] = a;
+      sharedTerrainIndices[idxPtr++] = b;
+      sharedTerrainIndices[idxPtr++] = c;
+      sharedTerrainIndices[idxPtr++] = b;
+      sharedTerrainIndices[idxPtr++] = d;
+      sharedTerrainIndices[idxPtr++] = c;
+    }
+  }
+  const sharedTerrainIndexAttr = new THREE.BufferAttribute(sharedTerrainIndices, 1);
+
+  function updateTerrainChunk(chunk, startZ) {
+    const geo = chunk.mesh.geometry;
+    const posAttr = geo.attributes.position;
+    const colAttr = geo.attributes.color;
+    const positions = posAttr.array;
+    const colors = colAttr.array;
+
+    let ptr = 0;
+    for (let iz = 0; iz < TERRAIN_Z_COUNT; iz++) {
+      const z = startZ - iz * TERRAIN_Z_STEP;
       const centerX = getTrackX(z);
-      const vCoord = iz / (zCount - 1);
 
       for (let ix = 0; ix < xCount; ix++) {
         const off = xOffsets[ix];
         const worldX = centerX + off;
         const worldY = getTerrainHeight(worldX, z);
-        positions.push(worldX, worldY, z);
-        uvs.push((off + 135) / 270, vCoord);
+        positions[ptr] = worldX;
+        positions[ptr + 1] = worldY;
+        positions[ptr + 2] = z;
 
         const absOff = Math.abs(off);
         if (absOff <= TRACK_HALF_WIDTH - 0.85) {
@@ -1683,41 +1689,39 @@
           const litterMix = Math.max(0, Math.min(0.45, 0.35 * Math.cos(worldX * 0.35 - z * 0.22)));
           tempCol.copy(colForestGrass1).lerp(colForestGrass2, blend).lerp(colPineLitter, litterMix);
         }
-        colors.push(tempCol.r, tempCol.g, tempCol.b);
+        colors[ptr] = tempCol.r;
+        colors[ptr + 1] = tempCol.g;
+        colors[ptr + 2] = tempCol.b;
+        ptr += 3;
       }
     }
 
-    for (let iz = 0; iz < zCount - 1; iz++) {
-      for (let ix = 0; ix < xCount - 1; ix++) {
-        const a = iz * xCount + ix;
-        const b = a + 1;
-        const c = (iz + 1) * xCount + ix;
-        const d = c + 1;
-        indices.push(a, b, c);
-        indices.push(b, d, c);
-      }
-    }
-
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-    geo.setIndex(indices);
+    posAttr.needsUpdate = true;
+    colAttr.needsUpdate = true;
     geo.computeVertexNormals();
-    return geo;
-  }
-
-  function createTerrainChunk(startZ) {
-    const geo = buildTerrainGeometry(startZ);
-    const mesh = new THREE.Mesh(geo, terrainMat);
-    mesh.receiveShadow = true;
-    scene.add(mesh);
-    return { mesh, startZ, endZ: startZ - CHUNK_LEN };
+    geo.computeBoundingSphere();
+    geo.computeBoundingBox();
+    chunk.startZ = startZ;
+    chunk.endZ = startZ - CHUNK_LEN;
   }
 
   function initEndlessTerrain() {
     for (let i = 0; i < CHUNK_COUNT; i++) {
-      terrainChunks.push(createTerrainChunk(30 - i * CHUNK_LEN));
+      const geo = new THREE.BufferGeometry();
+      const posAttr = new THREE.BufferAttribute(new Float32Array(TERRAIN_VERT_COUNT * 3), 3);
+      const colAttr = new THREE.BufferAttribute(new Float32Array(TERRAIN_VERT_COUNT * 3), 3);
+      posAttr.setUsage(THREE.DynamicDrawUsage);
+      colAttr.setUsage(THREE.DynamicDrawUsage);
+      geo.setAttribute('position', posAttr);
+      geo.setAttribute('uv', sharedTerrainUvAttr);
+      geo.setAttribute('color', colAttr);
+      geo.setIndex(sharedTerrainIndexAttr);
+
+      const mesh = new THREE.Mesh(geo, terrainMat);
+      mesh.receiveShadow = true;
+      scene.add(mesh);
+      const startZ = 30 - i * CHUNK_LEN;
+      terrainChunks.push({ mesh, startZ, endZ: startZ - CHUNK_LEN });
     }
   }
   initEndlessTerrain();
@@ -1822,7 +1826,8 @@
   const _fenceScale = new THREE.Vector3();
   const _fenceMat = new THREE.Matrix4();
   const _fenceZAxis = new THREE.Vector3(0, 0, 1);
-  const RAIL_HEIGHTS = [0.46, 0.86];
+  const BARRIER_HEIGHT = 0.44;
+  const RAIL_HEIGHTS = [0.22, 0.38];
 
   function setFenceSegmentMatrices(wr, s, z0) {
     const z1 = z0 - wr.railPostStep;
@@ -1841,7 +1846,7 @@
       const slopeAngle = Math.atan2(y1 - y0, horizDist);
       const yawPost = Math.atan2(x1 - x0, z1 - z0);
 
-      wr.dummy.position.set(x0, y0 + 0.44, z0);
+      wr.dummy.position.set(x0, y0 + 0.16, z0);
       wr.dummy.scale.set(1, 1, 1);
       wr.dummy.rotation.order = 'YXZ';
       wr.dummy.rotation.set(-slopeAngle * 0.35, yawPost, -side * 0.04);
@@ -1872,13 +1877,12 @@
     const dummy = new THREE.Object3D();
     const color = new THREE.Color();
 
-    // 1. Rumpun Rumput Liar Tinggi (dioptimalkan agar rimbun dengan 50% lebih sedikit overdraw)
+    // 1. Rumpun Rumput Liar Tinggi (posisi matriks diinisialisasi sekali di resetWorldPositions)
     const grassTex = createGrassTuftTexture();
     const grassMat = new THREE.MeshLambertMaterial({
       map: grassTex,
       alphaTest: 0.22,
-      side: THREE.DoubleSide,
-      envMapIntensity: 0
+      side: THREE.DoubleSide
     });
     const grassPlane = new THREE.PlaneGeometry(1.65, 1.08);
     const grassCount = 640;
@@ -1886,25 +1890,6 @@
     const grassMeshB = new THREE.InstancedMesh(grassPlane, grassMat, grassCount);
 
     for (let i = 0; i < grassCount; i++) {
-      const z = -3 - Math.random() * 540;
-      const side = Math.random() > 0.5 ? 1 : -1;
-      const distBias = Math.pow(Math.random(), 1.5) * 18;
-      const offset = side * (TRACK_HALF_WIDTH - 0.15 + distBias);
-      const x = getTrackX(z) + offset;
-      const y = getTerrainHeight(x, z);
-      const s = 0.78 + Math.random() * 0.85;
-      const rotY = Math.random() * Math.PI * 2;
-
-      dummy.position.set(x, y + 0.40 * s, z);
-      dummy.scale.set(s, s, s);
-      dummy.rotation.set(0.08, rotY, 0);
-      dummy.updateMatrix();
-      grassMeshA.setMatrixAt(i, dummy.matrix);
-
-      dummy.rotation.set(-0.08, rotY + Math.PI * 0.45, 0);
-      dummy.updateMatrix();
-      grassMeshB.setMatrixAt(i, dummy.matrix);
-
       color.setHSL(0.24 + Math.random() * 0.05, 0.42, 0.65 + Math.random() * 0.35);
       grassMeshA.setColorAt(i, color);
       grassMeshB.setColorAt(i, color);
@@ -1918,8 +1903,7 @@
     const fernMat = new THREE.MeshLambertMaterial({
       map: fernTex,
       alphaTest: 0.22,
-      side: THREE.DoubleSide,
-      envMapIntensity: 0
+      side: THREE.DoubleSide
     });
     const fernPlane = new THREE.PlaneGeometry(2.1, 1.6);
     const fernCount = 320;
@@ -1927,24 +1911,6 @@
     const fernMeshB = new THREE.InstancedMesh(fernPlane, fernMat, fernCount);
 
     for (let i = 0; i < fernCount; i++) {
-      const z = -5 - Math.random() * 535;
-      const side = Math.random() > 0.5 ? 1 : -1;
-      const offset = side * (TRACK_HALF_WIDTH + 0.4 + Math.random() * 22);
-      const x = getTrackX(z) + offset;
-      const y = getTerrainHeight(x, z);
-      const s = 0.8 + Math.random() * 1.05;
-      const rotY = Math.random() * Math.PI * 2;
-
-      dummy.position.set(x, y + 0.56 * s, z);
-      dummy.scale.set(s, s, s);
-      dummy.rotation.set(0.22, rotY, 0);
-      dummy.updateMatrix();
-      fernMeshA.setMatrixAt(i, dummy.matrix);
-
-      dummy.rotation.set(-0.22, rotY + Math.PI / 2, 0);
-      dummy.updateMatrix();
-      fernMeshB.setMatrixAt(i, dummy.matrix);
-
       color.setHSL(0.24 + Math.random() * 0.05, 0.46, 0.65 + Math.random() * 0.32);
       fernMeshA.setColorAt(i, color);
       fernMeshB.setColorAt(i, color);
@@ -1958,8 +1924,7 @@
     const cemaraGeo = createCemaraTreeGeometry();
     const treeMat = new THREE.MeshLambertMaterial({
       vertexColors: true,
-      color: 0xffffff,
-      envMapIntensity: 0
+      color: 0xffffff
     });
     const treeMesh = new THREE.InstancedMesh(cemaraGeo, treeMat, treeCount);
     treeMesh.castShadow = true;
@@ -1968,23 +1933,6 @@
 
     const treeSeeds = [];
     for (let i = 0; i < treeCount; i++) {
-      const z = -12 - Math.random() * 520;
-      const side = Math.random() > 0.5 ? 1 : -1;
-      const offset = side * (TRACK_HALF_WIDTH + 2.6 + Math.random() * 34);
-      const x = getTrackX(z) + offset;
-      const y = getTerrainHeight(x, z);
-      const scaleW = 0.85 + Math.random() * 0.9;
-      const scaleH = scaleW * (0.95 + Math.random() * 0.28);
-      const rotY = Math.random() * Math.PI * 2;
-      const leanX = (Math.random() - 0.5) * 0.04;
-      const leanZ = (Math.random() - 0.5) * 0.04;
-
-      dummy.position.set(x, y, z);
-      dummy.scale.set(scaleW, scaleH, scaleW);
-      dummy.rotation.set(leanX, rotY, leanZ);
-      dummy.updateMatrix();
-      treeMesh.setMatrixAt(i, dummy.matrix);
-
       const seed = {
         h: 0.26 + (Math.random() - 0.5) * 0.045,
         sBase: 0.22 + Math.random() * 0.14,
@@ -2000,10 +1948,11 @@
     // 4. Patok Kayu Penanda Jalur Gunung
     const postCount = 44;
     const woodTex = createWoodPlankTexture();
-    const postGeo = new THREE.BoxGeometry(0.13, 1.05, 0.13);
+    const postGeo = new THREE.BoxGeometry(0.12, 0.52, 0.12);
     const postMat = new THREE.MeshLambertMaterial({ map: woodTex });
     const postMesh = new THREE.InstancedMesh(postGeo, postMat, postCount);
     postMesh.castShadow = false;
+    postMesh.frustumCulled = false;
 
     const reflectorGeo = new THREE.BoxGeometry(0.145, 0.24, 0.145);
     const reflectorMat = new THREE.MeshStandardMaterial({
@@ -2013,23 +1962,7 @@
       metalness: 0.3
     });
     const reflectorMesh = new THREE.InstancedMesh(reflectorGeo, reflectorMat, postCount);
-
-    for (let i = 0; i < postCount; i++) {
-      const z = -12 - i * 10.5;
-      const side = i % 2 === 0 ? 1 : -1;
-      const x = getTrackX(z) + side * (TRACK_HALF_WIDTH + 0.2);
-      const y = getTerrainHeight(x, z);
-
-      dummy.position.set(x, y + 0.48, z);
-      dummy.scale.set(1, 1, 1);
-      dummy.rotation.set(0, 0.15 * side, 0.04 * side);
-      dummy.updateMatrix();
-      postMesh.setMatrixAt(i, dummy.matrix);
-
-      dummy.position.set(x, y + 0.82, z);
-      dummy.updateMatrix();
-      reflectorMesh.setMatrixAt(i, dummy.matrix);
-    }
+    reflectorMesh.frustumCulled = false;
     scene.add(postMesh, reflectorMesh);
 
     // 5. Papan Jumping (Endless Recycled, Aktif di Segala Kecepatan)
@@ -2039,12 +1972,7 @@
     const rampBaseMat = new THREE.MeshLambertMaterial({ color: 0x452d19 });
 
     for (let i = 0; i < 5; i++) {
-      const rz = -95 - i * 145;
-      const rx = getTrackX(rz);
-      const ry = getTerrainHeight(rx, rz);
-
       const rampGroup = new THREE.Group();
-      rampGroup.position.set(rx, ry + 0.22, rz);
       rampGroup.rotation.x = 0.22;
 
       const deck = new THREE.Mesh(rampDeckGeo, rampDeckMat);
@@ -2059,15 +1987,12 @@
       scene.add(rampGroup);
       ramps.push({
         group: rampGroup,
-        x: rx,
-        z: rz,
+        x: 0,
+        z: 0,
         halfW: 2.5,
         halfL: 3.1
       });
     }
-
-    postMesh.frustumCulled = false;
-    reflectorMesh.frustumCulled = false;
 
     // 6. Pembatas Kayu Kiri/Kanan (2 Palang Presisi Mengikuti Kontur & Kemiringan Medan)
     const railPostStep = 3.5;
@@ -2076,13 +2001,13 @@
     const railPostCount = railSteps * 2;
     const railBeamCount = railSteps * 4;
 
-    const railPostGeo = new THREE.CylinderGeometry(0.105, 0.125, 1.24, 8);
+    const railPostGeo = new THREE.CylinderGeometry(0.095, 0.115, 0.56, 8);
     const railPostMesh = new THREE.InstancedMesh(railPostGeo, postMat, railPostCount);
     railPostMesh.castShadow = false;
     railPostMesh.receiveShadow = false;
     railPostMesh.frustumCulled = false;
 
-    const railBeamGeo = new THREE.BoxGeometry(0.13, 0.15, 1.0);
+    const railBeamGeo = new THREE.BoxGeometry(0.12, 0.11, 1.0);
     const railBeamMesh = new THREE.InstancedMesh(railBeamGeo, rampDeckMat, railBeamCount);
     railBeamMesh.castShadow = false;
     railBeamMesh.receiveShadow = false;
@@ -2096,18 +2021,604 @@
       fernMeshA, fernMeshB, fernCount, fernMat,
       treeMesh, treeCount, treeMat, treeSeeds, terrainMat,
       postMesh, reflectorMesh, postCount, postStep: 10.5,
-      railPostMesh, railBeamMesh, railPostStep, railSteps, railSpan, railSegmentZ
+      railPostMesh, railBeamMesh, railPostStep, railSteps, railSpan, railSegmentZ,
+      woodTex
     };
-
-    for (let s = 0; s < railSteps; s++) {
-      setFenceSegmentMatrices(worldRecycleData, s, 12 - s * railPostStep);
-    }
     scene.add(railPostMesh, railBeamMesh);
 
     window.__worldRecycle = worldRecycleData;
   }
 
   populateWorld();
+
+  // ==========================================
+  // 8B. ZONA BASECAMP 0–1000 M (POS JAGA, GUBUK, TENDA & BENDERA MERAH PUTIH)
+  // ==========================================
+  const basecampGroup = new THREE.Group();
+  scene.add(basecampGroup);
+  const basecampEntries = [];
+  const basecampClearZones = [];
+  const animatedFlags = [];
+
+  function isNearBasecamp(x, z, pad) {
+    if (z > 8 || z < -1020) return false;
+    for (let i = 0; i < basecampClearZones.length; i++) {
+      const cz = basecampClearZones[i];
+      const r = cz.r + (pad || 0);
+      const dx = x - cz.x;
+      const dz = z - cz.z;
+      if (dx * dx + dz * dz < r * r) return true;
+    }
+    return false;
+  }
+
+  function makeCanvasTex(w, h, drawFn) {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    drawFn(c.getContext('2d'), w, h);
+    const t = new THREE.CanvasTexture(c);
+    t.encoding = THREE.sRGBEncoding;
+    return t;
+  }
+
+  function createRoofTex(baseHex, ribHex) {
+    return makeCanvasTex(128, 128, (ctx, w, h) => {
+      ctx.fillStyle = baseHex;
+      ctx.fillRect(0, 0, w, h);
+      for (let x = 0; x < w; x += 8) {
+        ctx.fillStyle = 'rgba(0,0,0,0.22)';
+        ctx.fillRect(x, 0, 3, h);
+        ctx.fillStyle = 'rgba(255,255,255,0.09)';
+        ctx.fillRect(x + 3, 0, 2, h);
+      }
+      ctx.fillStyle = ribHex;
+      for (let i = 0; i < 18; i++) {
+        ctx.globalAlpha = 0.16 + Math.random() * 0.2;
+        ctx.fillRect(Math.random() * w, Math.random() * h, 10 + Math.random() * 24, 6 + Math.random() * 14);
+      }
+      ctx.globalAlpha = 1;
+    });
+  }
+
+  function createTarpTex(baseHex, stripeHex) {
+    return makeCanvasTex(128, 128, (ctx, w, h) => {
+      ctx.fillStyle = baseHex;
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = 'rgba(0,0,0,0.12)';
+      ctx.lineWidth = 1;
+      for (let i = 0; i < w; i += 16) {
+        ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, h); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(w, i); ctx.stroke();
+      }
+      ctx.fillStyle = stripeHex;
+      ctx.fillRect(0, h * 0.72, w, h * 0.1);
+      ctx.fillStyle = 'rgba(0,0,0,0.18)';
+      ctx.fillRect(0, h * 0.9, w, h * 0.1);
+    });
+  }
+
+  function createSignTex(line1, line2, bgHex, borderHex, fgHex) {
+    return makeCanvasTex(256, 96, (ctx, w, h) => {
+      ctx.fillStyle = bgHex;
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = borderHex;
+      ctx.lineWidth = 6;
+      ctx.strokeRect(4, 4, w - 8, h - 8);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = fgHex;
+      if (line2) {
+        ctx.font = 'bold 30px sans-serif';
+        ctx.fillText(line1, w / 2, 34);
+        ctx.fillStyle = borderHex;
+        ctx.font = 'bold 20px sans-serif';
+        ctx.fillText(line2, w / 2, 68);
+      } else {
+        ctx.font = 'bold 26px sans-serif';
+        ctx.fillText(line1, w / 2, h / 2);
+      }
+    });
+  }
+
+  function getTrackYawAt(z) {
+    const dx = getTrackX(z - 4) - getTrackX(z);
+    return Math.atan2(-dx, 4);
+  }
+
+  function sampleFootprintY(cx, cz, hw, hl, yaw) {
+    const cs = Math.cos(yaw);
+    const sn = Math.sin(yaw);
+    let minY = getTerrainHeight(cx, cz);
+    let maxY = minY;
+    const pts = [[-hw, -hl], [hw, -hl], [-hw, hl], [hw, hl]];
+    for (let i = 0; i < 4; i++) {
+      const lx = pts[i][0];
+      const lz = pts[i][1];
+      const wx = cx + lx * cs + lz * sn;
+      const wz = cz - lx * sn + lz * cs;
+      const wy = getTerrainHeight(wx, wz);
+      if (wy < minY) minY = wy;
+      if (wy > maxY) maxY = wy;
+    }
+    return { minY, maxY };
+  }
+
+  function buildBasecamp() {
+    const wr = window.__worldRecycle;
+    const bcWoodMat = new THREE.MeshLambertMaterial({ map: (wr && wr.woodTex) ? wr.woodTex : createWoodPlankTexture() });
+    const darkWoodMat = new THREE.MeshLambertMaterial({ color: 0x3b2617 });
+    const bambooMat = new THREE.MeshLambertMaterial({ color: 0x8f7443 });
+    const stoneMat = new THREE.MeshLambertMaterial({ color: 0x4f514b });
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0xd9dde2, roughness: 0.42, metalness: 0.55 });
+    const goldBallMat = new THREE.MeshStandardMaterial({ color: 0xe6ad2b, roughness: 0.25, metalness: 0.85 });
+
+    const roofZincMat = new THREE.MeshLambertMaterial({ map: createRoofTex('#697178', '#5e3c24'), side: THREE.DoubleSide });
+    const roofRustMat = new THREE.MeshLambertMaterial({ map: createRoofTex('#5c3825', '#3e4a2b'), side: THREE.DoubleSide });
+    const roofBlueMat = new THREE.MeshLambertMaterial({ map: createTarpTex('#1e4f8a', '#3573b8'), side: THREE.DoubleSide });
+    const roofGreenMat = new THREE.MeshLambertMaterial({ map: createTarpTex('#2f4f38', '#476e4d'), side: THREE.DoubleSide });
+
+    const tentMats = {
+      orange: new THREE.MeshLambertMaterial({ map: createTarpTex('#cf6420', '#eab034'), side: THREE.DoubleSide }),
+      green:  new THREE.MeshLambertMaterial({ map: createTarpTex('#345937', '#55784f'), side: THREE.DoubleSide }),
+      blue:   new THREE.MeshLambertMaterial({ map: createTarpTex('#22588c', '#cbd5e1'), side: THREE.DoubleSide }),
+      yellow: new THREE.MeshLambertMaterial({ map: createTarpTex('#c99522', '#2f3e46'), side: THREE.DoubleSide }),
+      khaki:  new THREE.MeshLambertMaterial({ map: createTarpTex('#8c7a56', '#4a3d28'), side: THREE.DoubleSide })
+    };
+
+    const drumRedMat = new THREE.MeshLambertMaterial({ color: 0xb91c1c });
+    const drumWhiteMat = new THREE.MeshLambertMaterial({ color: 0xe5e7eb });
+    const lanternBulbMat = new THREE.MeshBasicMaterial({ color: 0xffe29a });
+
+    const flagTex = makeCanvasTex(128, 64, (ctx, w, h) => {
+      ctx.fillStyle = '#c91224';
+      ctx.fillRect(0, 0, w, h / 2);
+      ctx.fillStyle = '#efeee9';
+      ctx.fillRect(0, h / 2, w, h / 2);
+      ctx.fillStyle = 'rgba(0,0,0,0.08)';
+      for (let x = 0; x < w; x += 12) ctx.fillRect(x, 0, 2, h);
+    });
+    const flagMat = new THREE.MeshLambertMaterial({ map: flagTex, side: THREE.DoubleSide });
+
+    const lanternGlowTex = makeCanvasTex(64, 64, (ctx, w, h) => {
+      const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+      g.addColorStop(0, 'rgba(255,220,125,0.85)');
+      g.addColorStop(0.4, 'rgba(255,180,75,0.32)');
+      g.addColorStop(1, 'rgba(255,180,75,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+    });
+    const lanternGlowMat = new THREE.SpriteMaterial({
+      map: lanternGlowTex,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending
+    });
+
+    function registerEntry(obj, z, x, clearR) {
+      basecampGroup.add(obj);
+      basecampEntries.push({ obj, z });
+      if (clearR > 0) basecampClearZones.push({ x, z, r: clearR });
+    }
+
+    function addFlagInstance(parent, x, baseY, z, poleH, flagW, flagH, yaw, worldZ) {
+      const fg = new THREE.Group();
+      fg.position.set(x, baseY, z);
+      fg.rotation.y = yaw;
+
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.042, poleH, 7), poleMat);
+      pole.position.y = poleH * 0.5;
+      fg.add(pole);
+
+      const finial = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 6), goldBallMat);
+      finial.position.y = poleH + 0.04;
+      fg.add(finial);
+
+      const clothGeo = new THREE.PlaneGeometry(flagW, flagH, 10, 2);
+      clothGeo.translate(flagW * 0.5, 0, 0);
+      const posArr = clothGeo.attributes.position.array;
+      const baseZ = new Float32Array(posArr.length / 3);
+      for (let i = 0; i < baseZ.length; i++) baseZ[i] = posArr[i * 3 + 2];
+
+      const cloth = new THREE.Mesh(clothGeo, flagMat);
+      cloth.position.set(0.02, poleH - flagH * 0.5 - 0.08, 0);
+      fg.add(cloth);
+      parent.add(fg);
+
+      animatedFlags.push({
+        geo: clothGeo,
+        baseZ,
+        w: flagW,
+        phase: Math.random() * Math.PI * 2,
+        speed: 4.2 + Math.random() * 1.6,
+        amp: 0.14 + flagW * 0.05,
+        worldZ,
+        holder: null
+      });
+      return animatedFlags[animatedFlags.length - 1];
+    }
+
+    function addDrum(parent, x, y, z) {
+      const dg = new THREE.Group();
+      dg.position.set(x, y, z);
+      const lower = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.42, 10), drumRedMat);
+      lower.position.y = 0.21;
+      lower.castShadow = true;
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.265, 0.265, 0.22, 10), drumWhiteMat);
+      band.position.y = 0.46;
+      const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.22, 10), drumRedMat);
+      upper.position.y = 0.68;
+      upper.castShadow = true;
+      dg.add(lower, band, upper);
+      parent.add(dg);
+    }
+
+    function addBench(parent, x, y, z, len, baseDepth) {
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(len, 0.08, 0.42), bcWoodMat);
+      seat.position.set(x, y + 0.44, z);
+      seat.castShadow = true;
+      parent.add(seat);
+      [-1, 1].forEach(s => {
+        const legH = 0.44 + baseDepth;
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.1, legH, 0.34), darkWoodMat);
+        leg.position.set(x + s * (len * 0.38), y + 0.44 - legH * 0.5, z);
+        parent.add(leg);
+      });
+    }
+
+    function addStandaloneFlagPole(z, side, off, poleH, flagW, flagH) {
+      const trackYaw = getTrackYawAt(z);
+      const cx = getTrackX(z) + side * off;
+      const gy = getTerrainHeight(cx, z);
+      const g = new THREE.Group();
+      g.position.set(cx, gy, z);
+
+      const baseH = 1.25;
+      const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.38, baseH, 8), stoneMat);
+      plinth.position.y = 0.45 - baseH * 0.5;
+      plinth.castShadow = true;
+      g.add(plinth);
+
+      const fRef = addFlagInstance(g, 0, 0.44, 0, poleH, flagW, flagH, trackYaw + (side > 0 ? -0.35 : 0.35), z);
+      fRef.holder = g;
+      registerEntry(g, z, cx, 1.9);
+    }
+
+    function addPosJaga(z, side, off, title, sub) {
+      const trackYaw = getTrackYawAt(z);
+      const yaw = trackYaw + (side > 0 ? -Math.PI * 0.5 : Math.PI * 0.5);
+      const cx = getTrackX(z) + side * off;
+      const fp = sampleFootprintY(cx, z, 1.45, 1.35, yaw);
+      const deckY = fp.maxY + 0.82;
+      const legBottom = fp.minY - 0.95;
+
+      const g = new THREE.Group();
+      g.position.set(cx, deckY, z);
+      g.rotation.y = yaw;
+
+      // Dek lantai panggung
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(2.9, 0.16, 2.7), bcWoodMat);
+      deck.castShadow = true;
+      deck.receiveShadow = true;
+      g.add(deck);
+
+      // 4 tiang penyangga utama dari bawah tanah sampai menyentuh atap miring
+      [[-1.25, -1.12, 2.28], [1.25, -1.12, 2.28], [-1.25, 1.12, 2.68], [1.25, 1.12, 2.68]].forEach(([px, pz, topOff]) => {
+        const postH = (deckY + topOff) - legBottom;
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, postH, 0.16), darkWoodMat);
+        post.position.set(px, topOff - postH * 0.5, pz);
+        post.castShadow = true;
+        g.add(post);
+      });
+
+      // Dinding papan belakang & samping setengah terbuka
+      const backWall = new THREE.Mesh(new THREE.BoxGeometry(2.62, 1.75, 0.12), bcWoodMat);
+      backWall.position.set(0, 0.96, -1.14);
+      backWall.castShadow = true;
+      g.add(backWall);
+      [-1, 1].forEach(s => {
+        const halfW = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.05, 2.32), bcWoodMat);
+        halfW.position.set(s * 1.26, 0.6, 0);
+        halfW.castShadow = true;
+        g.add(halfW);
+      });
+      // Pagar depan & tangga kecil di sisi jalur
+      const railFront = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.82, 0.12), bcWoodMat);
+      railFront.position.set(-0.42, 0.48, 1.14);
+      g.add(railFront);
+      for (let st = 0; st < 2; st++) {
+        const step = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.1, 0.34), bcWoodMat);
+        step.position.set(0.84, -0.26 - st * 0.3, 1.48 + st * 0.3);
+        g.add(step);
+      }
+
+      // Atap seng miring ke belakang agar sisi depan lapang & papan nama terbaca jelas
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(3.45, 0.12, 3.3), roofZincMat);
+      roof.position.set(0, 2.5, 0.06);
+      roof.rotation.x = -0.18;
+      roof.castShadow = true;
+      roof.receiveShadow = true;
+      g.add(roof);
+
+      // Papan nama pos jaga menghadap lintasan
+      const signMat = new THREE.MeshLambertMaterial({ map: createSignTex(title, sub, '#1a2e1d', '#f5b82e', '#fef08a') });
+      const sign = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.66, 0.08), signMat);
+      sign.position.set(0, 2.26, 1.44);
+      g.add(sign);
+
+      // Bohlam & pendar cahaya hangat di bawah atap depan (hemat GPU tanpa PointLight)
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), lanternBulbMat);
+      bulb.position.set(0, 2.18, 0.9);
+      const glow = new THREE.Sprite(lanternGlowMat);
+      glow.position.set(0, 2.16, 0.9);
+      glow.scale.set(1.85, 1.85, 1);
+      g.add(bulb, glow);
+
+      // Drum merah-putih di depan pos (hitung tinggi tanah tepat di koordinat drum)
+      const dLocalX = -1.76, dLocalZ = 1.02;
+      const dwx = cx + dLocalX * Math.cos(yaw) + dLocalZ * Math.sin(yaw);
+      const dwz = z - dLocalX * Math.sin(yaw) + dLocalZ * Math.cos(yaw);
+      addDrum(g, dLocalX, getTerrainHeight(dwx, dwz) - deckY - 0.02, dLocalZ);
+
+      registerEntry(g, z, cx, 4.6);
+    }
+
+    function addGubuk(z, side, off, roofType, hasBench) {
+      const trackYaw = getTrackYawAt(z);
+      const yaw = trackYaw + (side > 0 ? -Math.PI * 0.5 : Math.PI * 0.5);
+      const cx = getTrackX(z) + side * off;
+      const fp = sampleFootprintY(cx, z, 1.5, 1.3, yaw);
+      const floorY = fp.maxY + 0.12;
+      const plinthH = floorY - (fp.minY - 0.85);
+
+      const g = new THREE.Group();
+      g.position.set(cx, floorY, z);
+      g.rotation.y = yaw;
+
+      // Pondasi dek kayu/tanah agar tidak melayang di lereng
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(3.1, plinthH, 2.6), darkWoodMat);
+      plinth.position.y = -plinthH * 0.5;
+      plinth.receiveShadow = true;
+      g.add(plinth);
+
+      // 4 tiang bambu/kayu
+      [[-1.32, -1.08, 2.02], [1.32, -1.08, 2.02], [-1.32, 1.08, 2.38], [1.32, 1.08, 2.38]].forEach(([px, pz, ph]) => {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.08, ph, 7), bambooMat);
+        post.position.set(px, ph * 0.5, pz);
+        post.castShadow = true;
+        g.add(post);
+      });
+
+      const rMat = roofType === 'blue' ? roofBlueMat : (roofType === 'green' ? roofGreenMat : roofRustMat);
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(3.48, 0.1, 3.0), rMat);
+      roof.position.set(0, 2.24, 0.02);
+      roof.rotation.x = -0.17;
+      roof.castShadow = true;
+      roof.receiveShadow = true;
+      g.add(roof);
+
+      // Sekat papan belakang rendah
+      const back = new THREE.Mesh(new THREE.BoxGeometry(2.72, 0.9, 0.08), bcWoodMat);
+      back.position.set(0, 0.45, -1.12);
+      g.add(back);
+
+      if (hasBench) addBench(g, 0, 0, -0.38, 1.9, 0.0);
+      registerEntry(g, z, cx, 4.3);
+    }
+
+    function addTent(z, side, off, style, colorKey, withMiniFlag) {
+      const trackYaw = getTrackYawAt(z);
+      const yaw = trackYaw + (side > 0 ? -Math.PI * 0.5 : Math.PI * 0.5) + (Math.random() - 0.5) * 0.35;
+      const cx = getTrackX(z) + side * off;
+      const hw = style === 'pleton' ? 1.75 : (style === 'dome' ? 1.22 : 1.3);
+      const hl = style === 'pleton' ? 1.42 : (style === 'dome' ? 1.34 : 1.15);
+      const fp = sampleFootprintY(cx, z, hw, hl, yaw);
+      const deckY = fp.maxY + 0.06;
+      const plinthH = deckY - (fp.minY - 0.85);
+
+      const g = new THREE.Group();
+      g.position.set(cx, deckY, z);
+      g.rotation.y = yaw;
+
+      // Teras tanah/papan rata di lereng
+      const pad = new THREE.Mesh(new THREE.BoxGeometry(hw * 2.08, plinthH, hl * 2.08), darkWoodMat);
+      pad.position.y = -plinthH * 0.5;
+      pad.receiveShadow = true;
+      g.add(pad);
+
+      const tMat = tentMats[colorKey] || tentMats.orange;
+      if (style === 'dome') {
+        const domeGeo = new THREE.SphereGeometry(1.12, 10, 7, 0, Math.PI * 2, 0, Math.PI * 0.52);
+        domeGeo.scale(1.0, 0.96, 1.14);
+        const dome = new THREE.Mesh(domeGeo, tMat);
+        dome.castShadow = true;
+        dome.receiveShadow = true;
+        g.add(dome);
+        const door = new THREE.Mesh(new THREE.PlaneGeometry(0.76, 0.68), new THREE.MeshLambertMaterial({ color: 0x161a18 }));
+        door.position.set(0, 0.34, 1.22);
+        door.rotation.x = -0.28;
+        g.add(door);
+      } else {
+        // A-frame / tenda pleton prisma segitiga tegak (puncak di +Y)
+        const len = style === 'pleton' ? 3.2 : 2.35;
+        const rad = style === 'pleton' ? 1.48 : 1.12;
+        const yScl = 0.88;
+        const ridgeGeo = new THREE.CylinderGeometry(rad, rad, len, 3);
+        ridgeGeo.rotateZ(Math.PI * 0.5);
+        ridgeGeo.rotateX(-Math.PI * 0.5);
+        const ridge = new THREE.Mesh(ridgeGeo, tMat);
+        ridge.position.y = rad * 0.5 * yScl;
+        ridge.scale.set(1, yScl, 1);
+        ridge.castShadow = true;
+        ridge.receiveShadow = true;
+        g.add(ridge);
+        const flap = new THREE.Mesh(new THREE.PlaneGeometry(0.84, 0.84), new THREE.MeshLambertMaterial({ color: 0x181c1a }));
+        flap.position.set(0, 0.36 * rad * yScl, rad * 0.66 + 0.03);
+        flap.rotation.x = -0.58;
+        g.add(flap);
+      }
+
+      if (withMiniFlag) {
+        const fRef = addFlagInstance(g, hw - 0.15, 0, hl - 0.1, 3.05, 0.98, 0.62, 0.25, z);
+        fRef.holder = g;
+      }
+
+      registerEntry(g, z, cx, style === 'pleton' ? 4.4 : 3.2);
+    }
+
+    function addCampfireRing(z, side, off) {
+      const cx = getTrackX(z) + side * off;
+      const gy = getTerrainHeight(cx, z);
+      const g = new THREE.Group();
+      g.position.set(cx, gy, z);
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        const st = new THREE.Mesh(new THREE.DodecahedronGeometry(0.14, 0), stoneMat);
+        st.position.set(Math.cos(a) * 0.48, 0.05, Math.sin(a) * 0.48);
+        g.add(st);
+      }
+      const ash = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.42, 0.08, 8), new THREE.MeshLambertMaterial({ color: 0x262624 }));
+      ash.position.y = 0.03;
+      g.add(ash);
+      [-1, 1].forEach(s => {
+        const log = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.68, 6), darkWoodMat);
+        log.rotation.z = Math.PI * 0.44;
+        log.rotation.y = s * 0.65;
+        log.position.y = 0.12;
+        g.add(log);
+      });
+      registerEntry(g, z, cx, 1.5);
+    }
+
+    function addGapuraStart(z) {
+      const trackYaw = getTrackYawAt(z);
+      const cx = getTrackX(z);
+      const leftX = cx - Math.cos(trackYaw) * 3.72;
+      const leftZ = z + Math.sin(trackYaw) * 3.72;
+      const rightX = cx + Math.cos(trackYaw) * 3.72;
+      const rightZ = z - Math.sin(trackYaw) * 3.72;
+      const yL = getTerrainHeight(leftX, leftZ);
+      const yR = getTerrainHeight(rightX, rightZ);
+      const topY = Math.max(yL, yR) + 4.95;
+
+      const g = new THREE.Group();
+      g.position.set(cx, 0, z);
+      g.rotation.y = trackYaw;
+
+      [-1, 1].forEach(s => {
+        const py = s < 0 ? yL : yR;
+        const pH = topY - (py - 0.85);
+        const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.21, pH, 8), bambooMat);
+        pillar.position.set(s * 3.72, topY - pH * 0.5, 0);
+        pillar.castShadow = true;
+        g.add(pillar);
+
+        // Penopang diagonal samping
+        const brace = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.45, 0.12), darkWoodMat);
+        brace.position.set(s * 3.22, topY - 0.68, 0);
+        brace.rotation.z = s * 0.72;
+        g.add(brace);
+
+        const fRef = addFlagInstance(g, s * 3.72, topY + 0.05, 0, 1.65, 0.86, 0.54, 0.05, z);
+        fRef.holder = g;
+      });
+
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.28, 0.28), darkWoodMat);
+      beam.position.set(0, topY, 0);
+      beam.castShadow = true;
+      g.add(beam);
+
+      const bannerMat = new THREE.MeshLambertMaterial({
+        map: createSignTex('JALUR DOWNHILL MT. SLAMET', 'START • BASECAMP 0m', '#1a2e1d', '#f5b82e', '#ffffff'),
+        side: THREE.DoubleSide
+      });
+      const banner = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.92, 0.1), bannerMat);
+      banner.position.set(0, topY - 0.58, 0);
+      g.add(banner);
+
+      basecampGroup.add(g);
+      basecampEntries.push({ obj: g, z });
+      basecampClearZones.push({ x: leftX, z: leftZ, r: 2.2 }, { x: rightX, z: rightZ, r: 2.2 });
+    }
+
+    // --- Tata Letak Zona 0–1000 m ---
+    addStandaloneFlagPole(-14, -1, 4.35, 7.8, 2.1, 1.35);
+    addPosJaga(-18, 1, 5.35, 'POS 1 BASECAMP', '0 m • START');
+    addGapuraStart(-24);
+    addGubuk(-38, -1, 5.5, 'blue', true);
+    addTent(-48, 1, 5.2, 'dome', 'orange', true);
+    addCampfireRing(-53, 1, 5.1);
+    addTent(-58, 1, 7.2, 'dome', 'green', false);
+    addTent(-105, -1, 5.4, 'aframe', 'blue', true);
+    addGubuk(-185, -1, 5.6, 'rust', true);
+    addTent(-238, 1, 5.3, 'dome', 'yellow', false);
+    addTent(-252, 1, 6.9, 'dome', 'blue', true);
+    addStandaloneFlagPole(-335, 1, 4.45, 5.8, 1.65, 1.05);
+    addPosJaga(-340, 1, 5.35, 'POS 2 PANTAU', '340 m');
+    addTent(-430, -1, 5.7, 'pleton', 'blue', true);
+    addGubuk(-530, 1, 5.5, 'green', true);
+    addTent(-620, -1, 5.2, 'dome', 'orange', false);
+    addTent(-634, -1, 6.8, 'dome', 'green', true);
+    addTent(-715, 1, 5.6, 'aframe', 'khaki', false);
+    addGubuk(-840, -1, 5.5, 'blue', true);
+    addTent(-853, -1, 6.6, 'dome', 'yellow', false);
+    addStandaloneFlagPole(-958, 1, 4.4, 6.9, 1.9, 1.2);
+    addPosJaga(-965, 1, 5.35, 'POS 3 BATAS', '1000 m');
+    addTent(-975, -1, 5.3, 'aframe', 'blue', true);
+  }
+
+  buildBasecamp();
+
+  let lastFlagAnimSec = -1;
+
+  function updateBasecampAndFlags(nowSec) {
+    if (state.z < -1045) {
+      if (basecampGroup.visible) basecampGroup.visible = false;
+      return;
+    }
+    if (!basecampGroup.visible) basecampGroup.visible = true;
+    for (let i = 0; i < basecampEntries.length; i++) {
+      const e = basecampEntries[i];
+      e.obj.visible = (e.z <= state.z + 32 && e.z >= state.z - 420);
+    }
+
+    if (lastFlagAnimSec >= 0 && nowSec >= lastFlagAnimSec && nowSec - lastFlagAnimSec < 0.033) {
+      return;
+    }
+    lastFlagAnimSec = nowSec;
+
+    for (let i = 0; i < animatedFlags.length; i++) {
+      const f = animatedFlags[i];
+      if (!f.holder || !f.holder.visible) continue;
+      if (f.worldZ > state.z + 18 || f.worldZ < state.z - 130) continue;
+
+      const posAttr = f.geo.attributes.position;
+      const normAttr = f.geo.attributes.normal;
+      const arr = posAttr.array;
+      const nArr = normAttr ? normAttr.array : null;
+      const bz = f.baseZ;
+      const invW = 1 / f.w;
+
+      for (let v = 0; v < bz.length; v++) {
+        const i3 = v * 3;
+        const u = Math.max(0, Math.min(1, arr[i3] * invW));
+        const phase = u * 5.2 - nowSec * f.speed + f.phase;
+        const sinP = Math.sin(phase);
+        const u2 = u * u;
+        arr[i3 + 2] = bz[v] + sinP * f.amp * u2;
+
+        if (nArr) {
+          const dzdx = f.amp * invW * (2 * u * sinP + 5.2 * u2 * Math.cos(phase));
+          const invLen = 1 / Math.sqrt(dzdx * dzdx + 1);
+          nArr[i3] = -dzdx * invLen;
+          nArr[i3 + 1] = 0;
+          nArr[i3 + 2] = invLen;
+        }
+      }
+      posAttr.needsUpdate = true;
+      if (normAttr) normAttr.needsUpdate = true;
+    }
+  }
 
   // ==========================================
   // 9. VOLUMETRIC-LIKE SMOKE PUFFS
@@ -2153,7 +2664,7 @@
       transparent: true,
       opacity: 0.26 + Math.random() * 0.16,
       depthWrite: false,
-      fog: true
+      fog: state.fogEnabled
     });
     const sp = new THREE.Sprite(mat);
     const zOff = -10 - Math.random() * 95;
@@ -2664,24 +3175,29 @@
 
   const knobGeo = new THREE.BoxGeometry(0.022, 0.012, 0.018);
   const knobCount = 30;
+  const knobInstanced = new THREE.InstancedMesh(knobGeo, tireRubberMat, knobCount * 2);
+  const wheelDummy = new THREE.Object3D();
   for (let i = 0; i < knobCount; i++) {
     const theta = (i / knobCount) * Math.PI * 2;
     const rOuter = wheelRadius + 0.031;
-    const ky = Math.cos(theta) * rOuter;
-    const kz = Math.sin(theta) * rOuter;
 
-    const knobCenter = new THREE.Mesh(knobGeo, tireRubberMat);
-    knobCenter.position.set(0, ky, kz);
-    knobCenter.rotation.x = -theta;
-    frontWheelPivot.add(knobCenter);
+    wheelDummy.position.set(0, Math.cos(theta) * rOuter, Math.sin(theta) * rOuter);
+    wheelDummy.rotation.set(-theta, 0, 0);
+    wheelDummy.updateMatrix();
+    knobInstanced.setMatrixAt(i * 2, wheelDummy.matrix);
 
     const sideSign = i % 2 === 0 ? 1 : -1;
-    const knobSide = new THREE.Mesh(knobGeo, tireRubberMat);
-    knobSide.position.set(0.02 * sideSign, Math.cos(theta + 0.1) * (rOuter - 0.005), Math.sin(theta + 0.1) * (rOuter - 0.005));
-    knobSide.rotation.x = -(theta + 0.1);
-    knobSide.rotation.z = -0.35 * sideSign;
-    frontWheelPivot.add(knobSide);
+    wheelDummy.position.set(
+      0.02 * sideSign,
+      Math.cos(theta + 0.1) * (rOuter - 0.005),
+      Math.sin(theta + 0.1) * (rOuter - 0.005)
+    );
+    wheelDummy.rotation.set(-(theta + 0.1), 0, -0.35 * sideSign);
+    wheelDummy.updateMatrix();
+    knobInstanced.setMatrixAt(i * 2 + 1, wheelDummy.matrix);
   }
+  knobInstanced.instanceMatrix.needsUpdate = true;
+  frontWheelPivot.add(knobInstanced);
 
   const frontHub = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.11, 14), goldAccentMat);
   frontHub.rotation.z = Math.PI / 2;
@@ -2693,11 +3209,15 @@
   frontWheelPivot.add(brakeDisc);
 
   const spokeGeo = new THREE.CylinderGeometry(0.0022, 0.0022, (wheelRadius - 0.025) * 2, 6);
+  const spokeInstanced = new THREE.InstancedMesh(spokeGeo, alloySilverMat, 12);
   for (let s = 0; s < 12; s++) {
-    const spoke = new THREE.Mesh(spokeGeo, alloySilverMat);
-    spoke.rotation.x = (s / 12) * Math.PI;
-    frontWheelPivot.add(spoke);
+    wheelDummy.position.set(0, 0, 0);
+    wheelDummy.rotation.set((s / 12) * Math.PI, 0, 0);
+    wheelDummy.updateMatrix();
+    spokeInstanced.setMatrixAt(s, wheelDummy.matrix);
   }
+  spokeInstanced.instanceMatrix.needsUpdate = true;
+  frontWheelPivot.add(spokeInstanced);
 
   const frameBodyGroup = new THREE.Group();
   frameBodyGroup.position.set(0, -0.11, -0.05);
@@ -2931,9 +3451,6 @@
     legR.add(legRMesh, bootR);
 
     g.add(torso, backpack, packLid, head, cap, brim, armLPivot, armRPivot, legL, legR);
-    const x = getTrackX(zPos) + laneOffset;
-    const y = getTerrainHeight(x, zPos);
-    g.position.set(x, y, zPos);
     g.rotation.y = dirSign > 0 ? Math.PI : 0;
     scene.add(g);
 
@@ -2950,8 +3467,8 @@
       phase: Math.random() * Math.PI * 2,
       hitCooldown: 0,
       thrown: false,
-      wx: x,
-      wy: y,
+      wx: 0,
+      wy: 0,
       vx: 0,
       vy: 0,
       vz: 0,
@@ -2986,21 +3503,26 @@
 
     camera.aspect = aspect;
 
-    const targetHFovDeg = state.fovDeg || (isPortrait ? 94 : 92);
-    const targetHFovRad = THREE.MathUtils.degToRad(targetHFovDeg);
+    const targetHFovRad = THREE.MathUtils.degToRad(state.fovDeg);
     const vFovRad = 2 * Math.atan(Math.tan(targetHFovRad / 2) / aspect);
     camera.fov = Math.min(126, THREE.MathUtils.radToDeg(vFovRad));
     camera.updateProjectionMatrix();
 
-    const fovScaleComp = Math.tan(THREE.MathUtils.degToRad(74) / 2) / Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+    const tanHalfV = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+    const refTanV = Math.tan(THREE.MathUtils.degToRad(74) / 2);
+
     if (isPortrait) {
-      const s = 0.88 * fovScaleComp;
+      const s = 0.65;
+      const bz = -0.37;
+      const targetStemNdcY = -0.48;
       bikeRig.scale.set(s, s, s);
-      bikeRig.position.set(0, -0.34 * fovScaleComp, -0.46 * fovScaleComp);
+      bikeRig.position.set(0, targetStemNdcY * (-bz) * tanHalfV, bz);
     } else {
-      const s = 0.96 * fovScaleComp;
+      const bz = -0.54;
+      const s = Math.min(1.45, 0.96 * (tanHalfV / refTanV));
+      const targetStemNdcY = -0.58;
       bikeRig.scale.set(s, s, s);
-      bikeRig.position.set(0, -0.28 * fovScaleComp, -0.50 * fovScaleComp);
+      bikeRig.position.set(0, targetStemNdcY * (-bz) * tanHalfV, bz);
     }
 
     renderer.setSize(w, h);
@@ -3024,7 +3546,7 @@
   }
 
   function triggerLowJump() {
-    if (!state.grounded || state.finished) return;
+    if (!state.grounded) return;
     state.grounded = false;
     const speedFactor = Math.min(1, state.speed / 24);
     state.vy = 4.3 + speedFactor * 2.2;
@@ -3032,6 +3554,7 @@
   }
 
   let gestureTouchId = null;
+  let mouseGestureActive = false;
   let gestureStartX = 0;
   let gestureStartY = 0;
   let gestureStartTime = 0;
@@ -3052,11 +3575,72 @@
   }
 
   steerZone.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
     if (state.crashed) {
       e.preventDefault();
       openCrashModalOnTap();
+      return;
     }
+    if (!state.started || state.paused) return;
+    e.preventDefault();
+    initAudio();
+    mouseGestureActive = true;
+    gestureStartX = e.clientX;
+    gestureStartY = e.clientY;
+    gestureStartTime = performance.now();
+    gestureMoved = false;
+    gestureActionTriggered = false;
+    steerHint.classList.add('hidden');
+    touchRing.style.display = 'block';
+    touchRing.style.left = e.clientX + 'px';
+    touchRing.style.top = e.clientY + 'px';
   });
+
+  window.addEventListener('mousemove', (e) => {
+    if (!mouseGestureActive) return;
+    if (!state.started || state.paused || state.crashed) {
+      mouseGestureActive = false;
+      state.steerInput = 0;
+      state.braking = false;
+      touchRing.style.display = 'none';
+      return;
+    }
+    const deltaX = e.clientX - gestureStartX;
+    const deltaY = e.clientY - gestureStartY;
+    const absX = Math.abs(deltaX);
+    const absY = Math.abs(deltaY);
+
+    if (absX > 14 || absY > 14) gestureMoved = true;
+
+    const maxDrag = 68;
+    state.steerInput = Math.max(-1, Math.min(1, deltaX / maxDrag));
+
+    if (!gestureActionTriggered && absY > 42 && absY > absX * 1.15) {
+      if (deltaY < 0) {
+        triggerLowJump();
+      } else {
+        triggerBrakePulse();
+        state.braking = true;
+      }
+      gestureActionTriggered = true;
+    }
+
+    touchRing.style.left = e.clientX + 'px';
+    touchRing.style.top = e.clientY + 'px';
+  });
+
+  function releaseMouseGesture() {
+    if (!mouseGestureActive) return;
+    const dtMs = performance.now() - gestureStartTime;
+    if (!gestureMoved && !gestureActionTriggered && dtMs < 320 && state.started && !state.paused && !state.crashed) {
+      triggerPedalPulse();
+    }
+    mouseGestureActive = false;
+    state.steerInput = 0;
+    state.braking = false;
+    touchRing.style.display = 'none';
+  }
+  window.addEventListener('mouseup', releaseMouseGesture);
 
   steerZone.addEventListener('touchstart', (e) => {
     if (state.crashed) {
@@ -3064,7 +3648,7 @@
       openCrashModalOnTap();
       return;
     }
-    if (!state.started || state.finished || state.paused) return;
+    if (!state.started || state.paused) return;
     e.preventDefault();
     initAudio();
     if (gestureTouchId === null && e.changedTouches.length > 0) {
@@ -3136,6 +3720,30 @@
   steerZone.addEventListener('touchcancel', releaseGesture);
 
   window.addEventListener('keydown', (e) => {
+    if (e.code === 'Escape') {
+      if (settingsModal.classList.contains('show')) {
+        settingsModal.classList.remove('show');
+        return;
+      }
+      if (aboutModal.classList.contains('show')) {
+        aboutModal.classList.remove('show');
+        return;
+      }
+      if (!e.repeat && state.started && !state.crashed) {
+        togglePause();
+      }
+      return;
+    }
+    if (e.code === 'KeyP' && !e.repeat) {
+      if (!settingsModal.classList.contains('show') && !aboutModal.classList.contains('show') && state.started && !state.crashed) {
+        togglePause();
+      }
+      return;
+    }
+    if (!state.started || state.paused || state.crashed) return;
+    if (e.code === 'ArrowLeft' || e.code === 'ArrowRight' || e.code === 'ArrowUp' || e.code === 'ArrowDown' || e.code === 'Space') {
+      e.preventDefault();
+    }
     initAudio();
     if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = true;
     if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = true;
@@ -3158,15 +3766,29 @@
     if (e.code === 'ArrowDown' || e.code === 'KeyS') keys.down = false;
   });
 
+  function getSafeHikerZ(targetZ, laneOffset) {
+    let z = targetZ;
+    for (let pass = 0; pass < 4; pass++) {
+      let shifted = false;
+      for (let j = 0; j < ramps.length; j++) {
+        const r = ramps[j];
+        if (Math.abs(z - r.z) < r.halfL + 6.0 && Math.abs(laneOffset) < r.halfW + 1.0) {
+          z = r.z - r.halfL - 10.0;
+          shifted = true;
+          break;
+        }
+      }
+      if (!shifted) break;
+    }
+    return z;
+  }
+
   function resetWorldPositions() {
-    // 1. Reset chunk terrain ke posisi awal (z = 30 ke -390) tanpa bocor mesh
+    // 1. Reset chunk terrain ke posisi awal (z = 30 ke -390) memakai buffer ulang
     for (let i = 0; i < terrainChunks.length; i++) {
       const ch = terrainChunks[i];
       const startZ = 30 - i * CHUNK_LEN;
-      if (ch.mesh && ch.mesh.geometry) ch.mesh.geometry.dispose();
-      ch.mesh.geometry = buildTerrainGeometry(startZ);
-      ch.startZ = startZ;
-      ch.endZ = startZ - CHUNK_LEN;
+      updateTerrainChunk(ch, startZ);
     }
 
     // 2. Reset papan jumping
@@ -3180,11 +3802,11 @@
       r.group.position.set(rx, ry + 0.22, rz);
     }
 
-    // 3. Reset pendaki
+    // 3. Reset pendaki (menghindari posisi papan lompat)
     for (let i = 0; i < hikers.length; i++) {
       const h = hikers[i];
       const sp = hikerSpecs[i % hikerSpecs.length];
-      const hz = -58 - i * 95;
+      const hz = getSafeHikerZ(-58 - i * 95, sp.lane);
       const hx = getTrackX(hz) + sp.lane;
       const hy = getTerrainHeight(hx, hz);
       h.laneOffset = sp.lane;
@@ -3201,7 +3823,7 @@
       h.group.rotation.set(0, sp.dir > 0 ? Math.PI : 0, 0);
     }
 
-    // 4. Reset rumput, pakis, dan pohon pinus
+    // 4. Reset rumput, pakis, dan pohon cemara
     if (window.__worldRecycle) {
       const wr = window.__worldRecycle;
       const d = wr.dummy;
@@ -3211,7 +3833,8 @@
         const z = -3 - Math.random() * 540;
         const side = Math.random() > 0.5 ? 1 : -1;
         const distBias = Math.pow(Math.random(), 1.65) * 28;
-        const x = getTrackX(z) + side * (TRACK_HALF_WIDTH - 0.15 + distBias);
+        let x = getTrackX(z) + side * (TRACK_HALF_WIDTH - 0.15 + distBias);
+        if (isNearBasecamp(x, z, 0.5)) x += side * 5.2;
         const y = getTerrainHeight(x, z);
         const s = 0.7 + Math.random() * 0.85;
         const rotY = Math.random() * Math.PI * 2;
@@ -3232,7 +3855,8 @@
       for (let i = 0; i < wr.fernCount; i++) {
         const z = -5 - Math.random() * 535;
         const side = Math.random() > 0.5 ? 1 : -1;
-        const x = getTrackX(z) + side * (TRACK_HALF_WIDTH + 0.4 + Math.random() * 30);
+        let x = getTrackX(z) + side * (TRACK_HALF_WIDTH + 0.4 + Math.random() * 30);
+        if (isNearBasecamp(x, z, 0.6)) x += side * 5.6;
         const y = getTerrainHeight(x, z);
         const s = 0.75 + Math.random() * 1.05;
         const rotY = Math.random() * Math.PI * 2;
@@ -3253,7 +3877,8 @@
       for (let i = 0; i < wr.treeCount; i++) {
         const z = -12 - Math.random() * 520;
         const side = Math.random() > 0.5 ? 1 : -1;
-        const x = getTrackX(z) + side * (TRACK_HALF_WIDTH + 2.6 + Math.random() * 34);
+        let x = getTrackX(z) + side * (TRACK_HALF_WIDTH + 2.6 + Math.random() * 34);
+        if (isNearBasecamp(x, z, 2.2)) x += side * 7.2;
         const y = getTerrainHeight(x, z);
         const scaleW = 0.85 + Math.random() * 0.9;
         const scaleH = scaleW * (0.95 + Math.random() * 0.28);
@@ -3275,13 +3900,13 @@
         const x = getTrackX(z) + side * (TRACK_HALF_WIDTH + 0.2);
         const y = getTerrainHeight(x, z);
 
-        d.position.set(x, y + 0.48, z);
+        d.position.set(x, y + 0.22, z);
         d.scale.set(1, 1, 1);
         d.rotation.set(0, 0.15 * side, 0.04 * side);
         d.updateMatrix();
         wr.postMesh.setMatrixAt(i, d.matrix);
 
-        d.position.set(x, y + 0.82, z);
+        d.position.set(x, y + 0.38, z);
         d.updateMatrix();
         wr.reflectorMesh.setMatrixAt(i, d.matrix);
       }
@@ -3296,7 +3921,7 @@
     }
   }
 
-  function triggerPlayerCrash(sideSign, impactSpeed) {
+  function triggerPlayerCrash(sideSign, impactSpeed, crashType = 'BARRIER') {
     if (state.crashed) return;
     const crashSpeed = Math.max(3.0, impactSpeed);
     const speedRatio = Math.max(0, Math.min(1, (crashSpeed - 3.0) / 28.5));
@@ -3305,11 +3930,40 @@
     const spinScale = 0.25 + 0.85 * speedRatio;
 
     state.crashed = true;
+    state.crashType = crashType;
+    state.crashSide = sideSign || 1;
     state.crashTimer = 0;
     state.speed = 0;
     state.steerInput = 0;
     state.steerSmooth = 0;
+    mouseGestureActive = false;
+    gestureTouchId = null;
+    touchRing.style.display = 'none';
     bikeRig.visible = false;
+    bikeGroundShadow.visible = false;
+    const pbg = document.getElementById('pauseBtnGroup');
+    if (pbg) pbg.style.visibility = 'hidden';
+
+    if (crashType === 'BARRIER') {
+      // Kamera terlempar 2 meter ke depan dan berhenti miring di tengah jalan
+      const throwDist = 2.0;
+      const targetZ = state.z - throwDist;
+      const targetCenterX = getTrackX(targetZ);
+      const targetGroundY = getTerrainHeight(targetCenterX, targetZ);
+
+      state.camThrowActive = true;
+      state.camThrowProgress = 0;
+      state.camThrowDuration = Math.max(0.32, 0.62 - 0.26 * speedRatio);
+      state.camThrowStartX = camera.position.x;
+      state.camThrowStartY = camera.position.y;
+      state.camThrowStartZ = camera.position.z;
+      state.camThrowTargetX = targetCenterX;
+      state.camThrowTargetZ = targetZ;
+      state.camThrowTargetY = targetGroundY + 0.42;
+      state.camThrowArc = 0.35 + 0.45 * speedRatio;
+    } else {
+      state.camThrowActive = false;
+    }
 
     detachedActive = true;
     detachedBike.visible = true;
@@ -3341,29 +3995,43 @@
     state.heading = Math.atan2(-dxInit, 6);
     state.steerInput = 0;
     state.steerSmooth = 0;
+    state.pedaling = false;
+    state.braking = false;
+    state.grounded = true;
     state.pedalPulseTimer = 0;
     state.brakePulseTimer = 0;
     state.landingCompress = 0;
     state.rampCooldown = 0;
+    state.frameCount = 0;
     keys.left = false;
     keys.right = false;
     keys.up = false;
     keys.down = false;
     gestureTouchId = null;
+    mouseGestureActive = false;
     touchRing.style.display = 'none';
-    state.finished = false;
     state.crashed = false;
+    state.crashType = 'BARRIER';
+    state.crashSide = 1;
     state.crashTimer = 0;
     state.crashModalShown = false;
+    state.camThrowActive = false;
+    state.camThrowProgress = 0;
     detachedActive = false;
     detachedBike.visible = false;
     bikeRig.visible = true;
+    bikeGroundShadow.visible = true;
+    basecampGroup.visible = true;
     resetWorldPositions();
     document.getElementById('crashModal').style.display = 'none';
     const ctp = document.getElementById('crashTapPrompt');
     if (ctp) ctp.style.display = 'none';
+    const pbg = document.getElementById('pauseBtnGroup');
+    if (pbg) pbg.style.visibility = state.started ? 'visible' : 'hidden';
     applyFogState();
     applyColorSharpness();
+    updateBasecampAndFlags(worldAnimTime);
+    lastTime = performance.now();
   }
 
   const titleScreen = document.getElementById('titleScreen');
@@ -3382,9 +4050,12 @@
   const gameSharpnessVal = document.getElementById('gameSharpnessVal');
 
   const _sharpSyncColor = new THREE.Color();
-  function applyColorSharpness() {
+  let lastSharpnessApplied = null;
+  function applyColorSharpness(force = false) {
     const gmPct = state.gameSharpness || 140;
     if (gameSharpnessVal) gameSharpnessVal.textContent = `${gmPct}%`;
+    if (!force && lastSharpnessApplied === gmPct) return;
+    lastSharpnessApplied = gmPct;
 
     const t = Math.max(0, Math.min(1, (gmPct - 50) / 130));
     canvas.style.filter = '';
@@ -3423,13 +4094,44 @@
     }
   }
 
+  function updateSmokeSprites(dt, advanceAnim) {
+    for (let i = 0; i < smokeSprites.length; i++) {
+      const sp = smokeSprites[i];
+      const u = sp.userData;
+      if (advanceAnim) u.phase += dt * u.driftSpeed;
+      const worldZ = state.z + u.zOff + Math.sin(u.phase * 0.5) * 3.0;
+      if (advanceAnim && worldZ > state.z - 6) {
+        u.zOff = -95 - Math.random() * 25;
+        u.xOff = (Math.random() - 0.5) * 34;
+      }
+      const centerX = getTrackX(worldZ);
+      const groundAtZ = getTerrainHeight(centerX + u.xOff, worldZ);
+      const swayX = Math.sin(u.phase) * 2.2;
+      const riseY = Math.cos(u.phase * 0.7) * 0.65;
+
+      sp.position.set(
+        centerX + u.xOff + swayX,
+        groundAtZ + u.yOff + riseY,
+        worldZ
+      );
+      const distFade = Math.max(0.05, Math.min(1.0, (-u.zOff - 8) / 28));
+      sp.material.opacity = (0.14 + 0.08 * Math.sin(u.phase * 1.3)) * distFade;
+      sp.material.rotation = Math.sin(u.phase * 0.4) * 0.12;
+    }
+    smokeVeilDome.position.set(state.x, state.y - 16, state.z);
+    if (advanceAnim) smokeVeilDome.rotation.y += dt * 0.012;
+  }
+
   function applyFogState() {
     if (state.fogEnabled) {
       scene.fog = new THREE.FogExp2(sceneFogColor.getHex(), 0.0056);
       smokeVeilDome.visible = true;
+      smokeGroup.visible = true;
+      updateSmokeSprites(0, false);
     } else {
       scene.fog = null;
       smokeVeilDome.visible = false;
+      smokeGroup.visible = false;
     }
     smokeSprites.forEach(sp => {
       sp.material.fog = state.fogEnabled;
@@ -3442,9 +4144,12 @@
     toggleDomeModal.classList.toggle('active', state.customDomeActive);
     if (skyPresetSelect) skyPresetSelect.value = state.customDomeActive ? 'custom' : currentSkyPreset;
     if (skyPresetLabel) {
-      skyPresetLabel.textContent = state.customDomeActive
-        ? 'Kustom'
-        : (SKY_PRESETS[currentSkyPreset] ? SKY_PRESETS[currentSkyPreset].name : 'Pagi Emas');
+      if (state.customDomeActive) {
+        skyPresetLabel.textContent = 'Kustom';
+      } else {
+        const baseName = SKY_PRESETS[currentSkyPreset] ? SKY_PRESETS[currentSkyPreset].name : 'Pagi Emas';
+        skyPresetLabel.textContent = skyLoadFailed ? `${baseName} (Gradasi)` : baseName;
+      }
     }
     if (toggleFogCheckbox) toggleFogCheckbox.checked = !!state.fogEnabled;
     if (fovSlider) fovSlider.value = String(state.fovDeg);
@@ -3499,6 +4204,7 @@
       e.stopPropagation();
       const val = e.target.value;
       if (val === 'custom') {
+        skyPresetSelect.value = state.customDomeActive ? 'custom' : currentSkyPreset;
         domeFileInput.click();
       } else {
         applyPresetSkyAsset(val);
@@ -3557,9 +4263,9 @@
   document.getElementById('btnRestartCrash').addEventListener('click', (e) => {
     e.stopPropagation();
     initAudio();
-    resetRun();
     state.started = true;
-    lastTime = performance.now();
+    resetRun();
+    document.getElementById('pauseBtnGroup').style.visibility = 'visible';
   });
 
   const btnFullscreen = document.getElementById('btnFullscreen');
@@ -3651,17 +4357,25 @@
 
   const pauseModal = document.getElementById('pauseModal');
   const btnPauseEl = document.getElementById('btnPause');
-  btnPauseEl.addEventListener('click', (e) => {
-    e.stopPropagation();
-    if (!state.started || state.finished) return;
+  function togglePause() {
+    if (!state.started || state.crashed) return;
     if (state.paused) {
       state.paused = false;
       pauseModal.classList.remove('show');
       lastTime = performance.now();
     } else {
       state.paused = true;
+      mouseGestureActive = false;
+      gestureTouchId = null;
+      state.steerInput = 0;
+      state.braking = false;
+      touchRing.style.display = 'none';
       pauseModal.classList.add('show');
     }
+  }
+  btnPauseEl.addEventListener('click', (e) => {
+    e.stopPropagation();
+    togglePause();
   });
   document.getElementById('btnResumePause').addEventListener('click', (e) => {
     e.stopPropagation();
@@ -3672,10 +4386,10 @@
   document.getElementById('btnRestartPause').addEventListener('click', (e) => {
     e.stopPropagation();
     state.paused = false;
+    state.started = true;
     pauseModal.classList.remove('show');
     resetRun();
-    state.started = true;
-    lastTime = performance.now();
+    document.getElementById('pauseBtnGroup').style.visibility = 'visible';
   });
   document.getElementById('btnSettingsPause').addEventListener('click', (e) => {
     e.stopPropagation();
@@ -3698,26 +4412,39 @@
   const elSpeed = document.getElementById('speedVal');
   const elDist = document.getElementById('distText');
 
-  applyFogState();
-  applyColorSharpness();
+  let worldAnimTime = 0;
+  let lastTime = performance.now();
   updateViewportLayout();
   resetRun();
   document.getElementById('hud').style.opacity = '0';
   document.getElementById('pauseBtnGroup').style.visibility = 'hidden';
-  let lastTime = performance.now();
 
   const _mat4 = new THREE.Matrix4();
   const _pos = new THREE.Vector3();
   const _quat = new THREE.Quaternion();
   const _scl = new THREE.Vector3();
+  const _detPt = new THREE.Vector3();
+  const DETACHED_SAMPLE_PTS = [
+    new THREE.Vector3(0, 0.0, -0.68),
+    new THREE.Vector3(0, 0.36, -1.04),
+    new THREE.Vector3(0, 0.0, 0.66),
+    new THREE.Vector3(0, 0.36, 1.02),
+    new THREE.Vector3(0, 0.99, 0.42),
+    new THREE.Vector3(-0.39, 0.98, -0.46),
+    new THREE.Vector3(0.39, 0.98, -0.46),
+    new THREE.Vector3(0, 0.80, 0.0)
+  ];
 
   function animate(now) {
     requestAnimationFrame(animate);
     const dt = Math.min((now - lastTime) / 1000, 0.05);
     lastTime = now;
-    state.frameCount = (state.frameCount || 0) + 1;
+    if (!state.paused) {
+      worldAnimTime += dt;
+      if (state.started) state.frameCount = (state.frameCount || 0) + 1;
+    }
 
-    if (state.started && !state.finished && !state.paused && !state.crashed) {
+    if (state.started && !state.paused && !state.crashed) {
       state.pedalPulseTimer = Math.max(0, state.pedalPulseTimer - dt);
       state.brakePulseTimer = Math.max(0, state.brakePulseTimer - dt);
       state.rampCooldown = Math.max(0, state.rampCooldown - dt);
@@ -3732,10 +4459,6 @@
       const isBraking = state.braking || keys.down || state.brakePulseTimer > 0;
       state.pedaling = isPedaling;
 
-      const trackCenter = getTrackX(state.z);
-      const lateralOffset = state.x - trackCenter;
-      state.onGrass = Math.abs(lateralOffset) > TRACK_HALF_WIDTH;
-
       const yNow = getTerrainHeight(state.x, state.z);
       const yAhead = getTerrainHeight(state.x, state.z - 2.0);
       const slopeDrop = (yNow - yAhead) / 2.0;
@@ -3744,7 +4467,7 @@
       if (isPedaling && state.grounded) accel += 11.0;
       if (isBraking && state.grounded) accel -= 22.0;
 
-      const drag = state.onGrass ? 0.88 : 0.23;
+      const drag = 0.23;
       accel -= state.speed * drag;
 
       state.speed = Math.max(3.0, Math.min(31.5, state.speed + accel * dt));
@@ -3770,55 +4493,95 @@
       }
 
       const groundY = getTerrainHeight(state.x, state.z);
+      const trackCenterNow = getTrackX(state.z);
+      const relX = state.x - trackCenterNow;
+      const maxLaneOffset = TRACK_HALF_WIDTH - 0.16;
+      const isOutsideBarrier = Math.abs(relX) > maxLaneOffset;
+
       if (state.grounded) {
         state.y = groundY;
+        if (isOutsideBarrier) {
+          const sign = Math.sign(relX);
+          state.x = trackCenterNow + sign * maxLaneOffset;
+          triggerPlayerCrash(sign, state.speed, 'BARRIER');
+        }
       } else {
         state.vy -= 21.0 * dt;
         state.y += state.vy * dt;
-        if (state.y <= groundY) {
+
+        // Cek apakah melompat cukup tinggi melewati pembatas rendah
+        const clearanceAboveGround = state.y - groundY;
+        if (isOutsideBarrier && clearanceAboveGround <= BARRIER_HEIGHT && state.y > groundY + 0.05) {
+          // Lompatan terlalu rendah dan menyentuh pembatas saat menyamping
+          const sign = Math.sign(relX);
+          state.x = trackCenterNow + sign * maxLaneOffset;
+          state.y = groundY;
+          state.vy = 0;
+          state.grounded = true;
+          triggerPlayerCrash(sign, state.speed, 'BARRIER');
+        } else if (state.y <= groundY) {
           state.landingCompress = Math.min(0.045, Math.abs(state.vy) * 0.0045);
           state.y = groundY;
           state.vy = 0;
           state.grounded = true;
+          if (isOutsideBarrier) {
+            // Lolos melewati pembatas di udara, lalu jatuh setelah menyentuh tanah di luar jalan
+            const sign = Math.sign(relX);
+            triggerPlayerCrash(sign, state.speed, 'OUTSIDE_LANDING');
+          }
         }
-      }
-
-      const trackCenterNow = getTrackX(state.z);
-      const relX = state.x - trackCenterNow;
-      const maxLaneOffset = TRACK_HALF_WIDTH - 0.18;
-      if (Math.abs(relX) > maxLaneOffset) {
-        const sign = Math.sign(relX);
-        state.x = trackCenterNow + sign * maxLaneOffset;
-        triggerPlayerCrash(sign, state.speed);
       }
     }
 
-    state.landingCompress *= Math.pow(0.04, dt);
+    if (!state.paused) {
+      state.landingCompress *= Math.pow(0.04, dt);
+    }
 
-    const grassShake = (state.onGrass && state.grounded) ? Math.sin(now * 0.065) * 0.04 * (state.speed / 20) : 0;
-    const pedalBob = (state.pedaling && state.grounded) ? Math.sin(now * 0.016) * 0.025 : 0;
-    const baseYOffset = window.innerHeight > window.innerWidth ? -0.34 : -0.28;
-    const fovScaleComp = Math.tan(THREE.MathUtils.degToRad(74) / 2) / Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+    const pedalBob = (state.started && !state.paused && !state.crashed && state.pedaling && state.grounded)
+      ? Math.sin(worldAnimTime * 16.0) * 0.025
+      : 0;
 
     if (state.crashed && !state.paused) {
       state.crashTimer += dt;
     }
-    const fallDrop = state.crashed ? Math.min(0.95, state.crashTimer * 1.35) : 0;
-    const fallRoll = state.crashed ? Math.sin(Math.min(1, state.crashTimer * 2.4) * Math.PI * 0.5) * 0.62 : 0;
 
-    camera.position.set(
-      state.x,
-      state.y + 1.58 - fallDrop + grassShake + pedalBob - state.landingCompress * 1.6,
-      state.z
-    );
+    if (state.crashed && state.crashType === 'BARRIER') {
+      if (state.camThrowActive && !state.paused) {
+        state.camThrowProgress = Math.min(1, state.camThrowProgress + dt / state.camThrowDuration);
+        if (state.camThrowProgress >= 1) state.camThrowActive = false;
+      }
+      const t = state.camThrowProgress;
+      const ease = 1 - Math.pow(1 - t, 3);
+      const curX = THREE.MathUtils.lerp(state.camThrowStartX, state.camThrowTargetX, ease);
+      const curZ = THREE.MathUtils.lerp(state.camThrowStartZ, state.camThrowTargetZ, ease);
+      const baseY = THREE.MathUtils.lerp(state.camThrowStartY, state.camThrowTargetY, ease);
+      const bounceY = Math.sin(t * Math.PI) * state.camThrowArc * (1 - t * 0.4);
 
-    const lookZ = state.z - 12;
-    const lookY = getTerrainHeight(getTrackX(lookZ), lookZ) - 0.15;
-    camera.rotation.order = 'YXZ';
-    const crashYawScale = state.crashed ? 0.55 : 0.88;
-    camera.rotation.y = state.heading * crashYawScale;
-    camera.rotation.x = Math.atan2(lookY - camera.position.y, 12) * 0.45 - (state.crashed ? 0.24 : 0);
-    camera.rotation.z = -state.steerSmooth * 0.14 + fallRoll;
+      camera.position.set(curX, baseY + bounceY, curZ);
+      camera.rotation.order = 'YXZ';
+      const finalTiltRoll = (state.crashSide || 1) * 0.68;
+      const wobbleRoll = Math.sin(t * Math.PI * 2) * (1 - t) * 0.22;
+      camera.rotation.y = THREE.MathUtils.lerp(state.heading * 0.6, (state.crashSide || 1) * 0.18, ease);
+      camera.rotation.x = -0.14 - 0.12 * ease;
+      camera.rotation.z = THREE.MathUtils.lerp(0, finalTiltRoll, ease) + wobbleRoll;
+    } else {
+      const fallDrop = state.crashed ? Math.min(0.95, state.crashTimer * 1.35) : 0;
+      const fallRoll = state.crashed ? Math.sin(Math.min(1, state.crashTimer * 2.4) * Math.PI * 0.5) * 0.62 : 0;
+
+      camera.position.set(
+        state.x,
+        state.y + 1.58 - fallDrop + pedalBob - state.landingCompress * 1.6,
+        state.z
+      );
+
+      const lookZ = state.z - 12;
+      const lookY = getTerrainHeight(getTrackX(lookZ), lookZ) - 0.15;
+      camera.rotation.order = 'YXZ';
+      const crashYawScale = state.crashed ? 0.55 : 0.88;
+      camera.rotation.y = state.heading * crashYawScale;
+      camera.rotation.x = Math.atan2(lookY - camera.position.y, 12) * 0.45 - (state.crashed ? 0.24 : 0);
+      camera.rotation.z = -state.steerSmooth * 0.14 + fallRoll;
+    }
 
     if (detachedActive && !state.paused) {
       detachedVel.y -= 18.5 * dt;
@@ -3829,9 +4592,15 @@
       for (let w = 0; w < detWheels.length; w++) {
         detWheels[w].rotation.x -= 24 * dt;
       }
-      const dGround = getTerrainHeight(detachedBike.position.x, detachedBike.position.z) + 0.30;
-      if (detachedBike.position.y <= dGround) {
-        detachedBike.position.y = dGround;
+      let maxPen = 0;
+      for (let p = 0; p < DETACHED_SAMPLE_PTS.length; p++) {
+        _detPt.copy(DETACHED_SAMPLE_PTS[p]).applyQuaternion(detachedBike.quaternion).add(detachedBike.position);
+        const minY = getTerrainHeight(_detPt.x, _detPt.z) + 0.04;
+        const pen = minY - _detPt.y;
+        if (pen > maxPen) maxPen = pen;
+      }
+      if (maxPen > 0) {
+        detachedBike.position.y += maxPen;
         if (detachedVel.y < -1.8) {
           detachedVel.y = Math.abs(detachedVel.y) * 0.32;
         } else {
@@ -3858,8 +4627,7 @@
 
     forkSteerGroup.rotation.y = -state.steerSmooth * 0.34;
     forkSteerGroup.rotation.z = -state.steerSmooth * 0.16 + pedalBob * 1.4;
-    forkLowerSlider.position.y = state.landingCompress + Math.abs(grassShake) * 0.25;
-    bikeRig.position.y = (baseYOffset - grassShake * 0.5) * fovScaleComp;
+    forkLowerSlider.position.y = state.landingCompress;
 
     sunLight.position.set(state.x + 85, state.y + 78, state.z - 115);
     sunLight.target.position.set(state.x, state.y, state.z - 22);
@@ -3879,49 +4647,28 @@
     const shadowFade = Math.max(0.15, 1.0 - airHeight * 0.25);
     bikeGroundShadow.material.opacity = shadowFade;
 
-    const brakePull = (state.braking || keys.down || state.brakePulseTimer > 0) ? 1.0 : 0.0;
-    for (let i = 0; i < brakeLeverRefs.length; i++) {
-      const b = brakeLeverRefs[i];
-      const f = indexFingerRefs[i];
-      const targetLeverRot = brakePull * 0.26 * b.side;
-      b.pivot.rotation.y += (targetLeverRot - b.pivot.rotation.y) * Math.min(1, dt * 18);
-      f.group.rotation.y += (brakePull * 0.22 * f.side - f.group.rotation.y) * Math.min(1, dt * 18);
-      f.group.rotation.x += (brakePull * 0.14 - f.group.rotation.x) * Math.min(1, dt * 18);
+    if (!state.paused) {
+      const brakePull = (state.braking || keys.down || state.brakePulseTimer > 0) ? 1.0 : 0.0;
+      for (let i = 0; i < brakeLeverRefs.length; i++) {
+        const b = brakeLeverRefs[i];
+        const f = indexFingerRefs[i];
+        const targetLeverRot = brakePull * 0.26 * b.side;
+        b.pivot.rotation.y += (targetLeverRot - b.pivot.rotation.y) * Math.min(1, dt * 18);
+        f.group.rotation.y += (brakePull * 0.22 * f.side - f.group.rotation.y) * Math.min(1, dt * 18);
+        f.group.rotation.x += (brakePull * 0.14 - f.group.rotation.x) * Math.min(1, dt * 18);
+      }
     }
 
-    if (!state.finished) {
+    if (state.started && !state.paused && !state.crashed) {
       frontWheelPivot.rotation.x -= (state.speed / wheelRadius) * dt * 0.65;
     }
 
-    for (let i = 0; i < smokeSprites.length; i++) {
-      const sp = smokeSprites[i];
-      const u = sp.userData;
-      u.phase += dt * u.driftSpeed;
-      const worldZ = state.z + u.zOff + Math.sin(u.phase * 0.5) * 3.0;
-      if (worldZ > state.z - 6) {
-        u.zOff = -95 - Math.random() * 25;
-        u.xOff = (Math.random() - 0.5) * 34;
-      }
-      const centerX = getTrackX(worldZ);
-      const groundAtZ = getTerrainHeight(centerX + u.xOff, worldZ);
-      const swayX = Math.sin(u.phase) * 2.2;
-      const riseY = Math.cos(u.phase * 0.7) * 0.65;
-
-      sp.position.set(
-        centerX + u.xOff + swayX,
-        groundAtZ + u.yOff + riseY,
-        worldZ
-      );
-      const distFade = Math.max(0.05, Math.min(1.0, (-u.zOff - 8) / 28));
-      sp.material.opacity = (0.14 + 0.08 * Math.sin(u.phase * 1.3)) * distFade;
-      sp.material.rotation = Math.sin(u.phase * 0.4) * 0.12;
+    skyDome.position.set(state.x, state.y - 20, state.z);
+    if (state.fogEnabled && !state.paused) {
+      updateSmokeSprites(dt, true);
     }
 
-    skyDome.position.set(state.x, state.y - 20, state.z);
-    smokeVeilDome.position.set(state.x, state.y - 16, state.z);
-    smokeVeilDome.rotation.y += dt * 0.012;
-
-    // Endless Terrain Chunk Recycling (tanpa bocor mesh)
+    // Endless Terrain Chunk Recycling (buffer dipakai ulang tanpa GC spike)
     for (let i = 0; i < terrainChunks.length; i++) {
       const ch = terrainChunks[i];
       if (ch.endZ > state.z + 45) {
@@ -3930,10 +4677,7 @@
           if (terrainChunks[j].startZ < minStart) minStart = terrainChunks[j].startZ;
         }
         const nextStart = minStart - CHUNK_LEN;
-        ch.mesh.geometry.dispose();
-        ch.mesh.geometry = buildTerrainGeometry(nextStart);
-        ch.startZ = nextStart;
-        ch.endZ = nextStart - CHUNK_LEN;
+        updateTerrainChunk(ch, nextStart);
       }
     }
 
@@ -3968,7 +4712,8 @@
           const nz = pos.z - span;
           const side = Math.random() > 0.5 ? 1 : -1;
           const distBias = Math.pow(Math.random(), 1.65) * 28;
-          const nx = getTrackX(nz) + side * (TRACK_HALF_WIDTH - 0.15 + distBias);
+          let nx = getTrackX(nz) + side * (TRACK_HALF_WIDTH - 0.15 + distBias);
+          if (isNearBasecamp(nx, nz, 0.5)) nx += side * 5.2;
           const ny = getTerrainHeight(nx, nz);
           const s = scl.x;
           const rotY = Math.random() * Math.PI * 2;
@@ -3997,7 +4742,8 @@
         if (pos.z > state.z + 18) {
           const nz = pos.z - span;
           const side = Math.random() > 0.5 ? 1 : -1;
-          const nx = getTrackX(nz) + side * (TRACK_HALF_WIDTH + 0.4 + Math.random() * 30);
+          let nx = getTrackX(nz) + side * (TRACK_HALF_WIDTH + 0.4 + Math.random() * 30);
+          if (isNearBasecamp(nx, nz, 0.6)) nx += side * 5.6;
           const ny = getTerrainHeight(nx, nz);
           const s = scl.x;
           const rotY = Math.random() * Math.PI * 2;
@@ -4017,7 +4763,7 @@
         wr.fernMeshB.instanceMatrix.needsUpdate = true;
       }
 
-      if (!wr.treeRecycledAt || Math.abs(state.z - wr.treeRecycledAt) > 65) {
+      if (wr.treeRecycledAt === null || Math.abs(state.z - wr.treeRecycledAt) > 65) {
         wr.treeRecycledAt = state.z;
         const tMat = _mat4;
         const tPos = _pos;
@@ -4030,7 +4776,8 @@
           if (tPos.z > state.z + 25) {
             const nz = tPos.z - span;
             const side = Math.random() > 0.5 ? 1 : -1;
-            const nx = getTrackX(nz) + side * (TRACK_HALF_WIDTH + 2.6 + Math.random() * 34);
+            let nx = getTrackX(nz) + side * (TRACK_HALF_WIDTH + 2.6 + Math.random() * 34);
+            if (isNearBasecamp(nx, nz, 2.2)) nx += side * 7.2;
             const ny = getTerrainHeight(nx, nz);
             const rotY = Math.random() * Math.PI * 2;
             d.position.set(nx, ny, nz);
@@ -4058,13 +4805,13 @@
           const nx = getTrackX(nz) + side * (TRACK_HALF_WIDTH + 0.2);
           const ny = getTerrainHeight(nx, nz);
 
-          d.position.set(nx, ny + 0.48, nz);
+          d.position.set(nx, ny + 0.22, nz);
           d.scale.set(1, 1, 1);
           d.rotation.set(0, 0.15 * side, 0.04 * side);
           d.updateMatrix();
           wr.postMesh.setMatrixAt(i, d.matrix);
 
-          d.position.set(nx, ny + 0.82, nz);
+          d.position.set(nx, ny + 0.38, nz);
           d.updateMatrix();
           wr.reflectorMesh.setMatrixAt(i, d.matrix);
           postDirty = true;
@@ -4092,7 +4839,7 @@
 
     for (let i = 0; i < hikers.length; i++) {
       const h = hikers[i];
-      h.hitCooldown = Math.max(0, h.hitCooldown - dt);
+      if (!state.paused) h.hitCooldown = Math.max(0, h.hitCooldown - dt);
 
       if (h.thrown) {
         if (!state.paused) {
@@ -4124,9 +4871,9 @@
 
         if (h.z > state.z + 26) {
           h.thrown = false;
-          h.z = state.z - 500 - Math.random() * 80;
           const lanes = [-1.35, -0.65, 0.0, 0.65, 1.35];
           h.laneOffset = lanes[Math.floor(Math.random() * lanes.length)];
+          h.z = getSafeHikerZ(state.z - 500 - Math.random() * 80, h.laneOffset);
           h.group.rotation.set(0, h.dir > 0 ? Math.PI : 0, 0);
         }
         continue;
@@ -4137,9 +4884,9 @@
         h.phase += dt * h.speed * 5.6;
       }
       if (h.z > state.z + 22) {
-        h.z = state.z - 500 - Math.random() * 80;
         const lanes = [-1.35, -0.65, 0.0, 0.65, 1.35];
         h.laneOffset = lanes[Math.floor(Math.random() * lanes.length)];
+        h.z = getSafeHikerZ(state.z - 500 - Math.random() * 80, h.laneOffset);
       }
       const hx = getTrackX(h.z) + h.laneOffset;
       const hy = getTerrainHeight(hx, h.z);
@@ -4152,7 +4899,7 @@
       h.armLPivot.rotation.x = -Math.sin(h.phase) * 0.48;
       h.armRPivot.rotation.x = Math.sin(h.phase) * 0.48;
 
-      if (state.started && !state.finished && !state.paused && !state.crashed && h.hitCooldown <= 0) {
+      if (state.started && !state.paused && !state.crashed && h.hitCooldown <= 0) {
         const dz = Math.abs(state.z - h.z);
         const dx = Math.abs(state.x - hx);
         if (dz < 1.1 && dx < 0.85 && state.y < hy + 1.55) {
@@ -4179,7 +4926,7 @@
           h.rz = -sidePush * 7.5;
 
           const crashSide = state.x >= hx ? 1 : -1;
-          triggerPlayerCrash(crashSide, impactSpeed);
+          triggerPlayerCrash(crashSide, impactSpeed, 'HIKER');
         }
       }
     }
@@ -4190,6 +4937,7 @@
     const traveled = state.started ? Math.max(0, Math.floor(-state.z)) : 0;
     elDist.textContent = `${traveled} m`;
 
+    if (!state.paused) updateBasecampAndFlags(worldAnimTime);
     updateAudio(dt);
     try {
       renderer.render(scene, camera);
