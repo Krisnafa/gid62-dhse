@@ -1,0 +1,19 @@
+{
+  "name": "slamet-downhill-3d",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Slamet Downhill 3D \u2014 modular Three.js (r128) edition",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "serve": "npx --yes serve ."
+  },
+  "dependencies": {
+    "three": "0.128.0"
+  },
+  "devDependencies": {
+    "vite": "^5.4.0"
+  },
+  "type": "module"
+}
