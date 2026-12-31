@@ -71,7 +71,7 @@ function createTarpTex(baseHex, stripeHex) {
 }
 
 function createSignTex(line1, line2, bgHex, borderHex, fgHex) {
-  return makeCanvasTex(256, 96, (ctx, w, h) => {
+  return makeCanvasTex(512, 96, (ctx, w, h) => {
     ctx.fillStyle = bgHex;
     ctx.fillRect(0, 0, w, h);
     ctx.strokeStyle = borderHex;
@@ -82,10 +82,10 @@ function createSignTex(line1, line2, bgHex, borderHex, fgHex) {
     ctx.fillStyle = fgHex;
     if (line2) {
       ctx.font = 'bold 30px sans-serif';
-      ctx.fillText(line1, w / 2, 34);
+      ctx.fillText(line1, w / 2, 34, w - 24);
       ctx.fillStyle = borderHex;
       ctx.font = 'bold 20px sans-serif';
-      ctx.fillText(line2, w / 2, 68);
+      ctx.fillText(line2, w / 2, 68, w - 24);
     } else {
       ctx.font = 'bold 26px sans-serif';
       ctx.fillText(line1, w / 2, h / 2);
