@@ -2,7 +2,7 @@
 
 ## Struktur Folder
 ```
-slamet-downhill-modular/
+Downhill Mt. Slamet Edition
 ├── index.html                    # Kerangka DOM, HUD, modal & entry point module
 ├── package.json                  # Konfigurasi dev server (Vite / serve)
 ├── assets/                       # Tekstur panorama langit Gunung Slamet
