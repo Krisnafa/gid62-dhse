@@ -501,7 +501,7 @@ function buildBasecamp() {
     g.add(beam);
 
     const bannerMat = new THREE.MeshLambertMaterial({
-      map: createSignTex('POS PLAWANGAN', 'START • 3115-mdpl', '#1a2e1d', '#f5b82e', '#ffffff'),
+      map: createSignTex('POS ATAP PLAWANGAN', 'Baturaden Lestari • 3.115-mdpl', '#1a2e1d', '#f5b82e', '#ffffff'),
       side: THREE.DoubleSide
     });
     const banner = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.92, 0.1), bannerMat);
