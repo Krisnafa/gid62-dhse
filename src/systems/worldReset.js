@@ -235,7 +235,7 @@ export function resetRun() {
   state.x = getTrackX(0);
   state.y = getTerrainHeight(state.x, 0);
   state.vy = 0;
-  state.speed = 12;
+  state.speed = 0;
   const dxInit = getTrackX(-6) - getTrackX(0);
   state.heading = Math.atan2(-dxInit, 6);
   state.steerInput = 0;

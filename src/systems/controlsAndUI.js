@@ -6,7 +6,7 @@ import { SKY_PRESETS, applyDomeTransform, applyPresetSkyAsset, domeFileInput, sm
 import { getTrackX, getTerrainHeight } from '../world/trackMath.js';
 import { terrainMat } from '../world/terrain.js';
 import { smokeGroup, smokeSprites, smokeMaterials } from '../world/smoke.js';
-import { saveSettings } from '../core/storage.js';
+import { saveSettings, saveBestDistance } from '../core/storage.js';
 import { resetRun } from './worldReset.js';
 
 // ==========================================
@@ -18,12 +18,12 @@ const touchRing = document.getElementById('touchRing');
 
 function triggerPedalPulse() {
   state.pedalPulseTimer = 0.36;
-  state.speed = Math.min(31.5, state.speed + 2.2);
+  state.speed = Math.min(31.5, state.speed + 0.6);
 }
 
 function triggerBrakePulse() {
   state.brakePulseTimer = 0.38;
-  state.speed = Math.max(3.0, state.speed * 0.72);
+  state.speed = Math.max(0, state.speed * 0.72);
 }
 
 function triggerLowJump() {
@@ -55,7 +55,17 @@ function openCrashModalOnTap() {
   return true;
 }
 
+const startTapPrompt = document.getElementById('startTapPrompt');
+function releaseWaitingStart() {
+  if (!state.waitingFirstTouch) return false;
+  state.waitingFirstTouch = false;
+  state.speed = 0;
+  if (startTapPrompt) startTapPrompt.classList.remove('show');
+  return true;
+}
+
 steerZone.addEventListener('mousedown', (e) => {
+  if (releaseWaitingStart()) return;
   if (e.button !== 0) return;
   if (state.crashed) {
     e.preventDefault();
@@ -124,6 +134,7 @@ function releaseMouseGesture() {
 window.addEventListener('mouseup', releaseMouseGesture);
 
 steerZone.addEventListener('touchstart', (e) => {
+  if (releaseWaitingStart()) return;
   if (state.crashed) {
     e.preventDefault();
     openCrashModalOnTap();
@@ -201,6 +212,7 @@ steerZone.addEventListener('touchend', releaseGesture);
 steerZone.addEventListener('touchcancel', releaseGesture);
 
 window.addEventListener('keydown', (e) => {
+  if (state.waitingFirstTouch && !state.paused && ['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyW','KeyA','KeyS','KeyD','Space'].includes(e.code)) releaseWaitingStart();
   if (e.code === 'Escape') {
     if (settingsModal.classList.contains('show')) {
       settingsModal.classList.remove('show');
@@ -441,6 +453,30 @@ export function syncMenuToggles() {
   if (gameBrightnessSlider) gameBrightnessSlider.value = String(state.gameBrightness ?? 100);
   if (sunAngleSlider) sunAngleSlider.value = String(state.sunAngleDeg ?? 36);
   applyDomeTransform();
+  const menuBestDist = document.getElementById('menuBestDist');
+  const menuBestDistTop = document.getElementById('menuBestDistTop');
+  const bestText = `${Math.floor(runtime.bestDistance || 0).toLocaleString('id-ID')} m`;
+  if (menuBestDist) menuBestDist.textContent = bestText;
+  if (menuBestDistTop) menuBestDistTop.textContent = bestText;
+
+  const activeSkyName = state.customDomeActive
+    ? 'Kustom'
+    : (SKY_PRESETS[runtime.currentSkyPreset] ? SKY_PRESETS[runtime.currentSkyPreset].name : 'Pagi Emas');
+  const menuSkyName = document.getElementById('menuSkyName');
+  const menuSkyLabel = document.getElementById('menuSkyLabel');
+  if (menuSkyName) menuSkyName.textContent = activeSkyName;
+  if (menuSkyLabel) menuSkyLabel.textContent = activeSkyName;
+
+  const audioOnIcon = document.getElementById('menuAudioOnIcon');
+  const audioOffIcon = document.getElementById('menuAudioOffIcon');
+  if (audioOnIcon) audioOnIcon.style.display = state.audioEnabled ? 'block' : 'none';
+  if (audioOffIcon) audioOffIcon.style.display = state.audioEnabled ? 'none' : 'block';
+
+  document.querySelectorAll('.ts-sky-card').forEach((card) => {
+    const isAct = !state.customDomeActive && card.dataset.sky === runtime.currentSkyPreset;
+    card.classList.toggle('active', isAct);
+  });
+
   applyColorSharpness();
 }
 
@@ -449,6 +485,11 @@ document.getElementById('btnRide').addEventListener('click', (e) => {
   initAudio();
   resetRun();
   state.started = true;
+  state.waitingFirstTouch = true;
+  state.speed = 0;
+  state.menuCamYaw = 0;
+  state.menuCamPitch = 0;
+  if (startTapPrompt) startTapPrompt.classList.add('show');
   titleScreen.classList.add('hidden');
   document.getElementById('hud').style.opacity = '1';
   document.getElementById('pauseBtnGroup').style.visibility = 'visible';
@@ -581,24 +622,30 @@ document.getElementById('btnRestartCrash').addEventListener('click', (e) => {
   initAudio();
   state.started = true;
   resetRun();
+  state.waitingFirstTouch = true;
+  state.speed = 0;
+  if (startTapPrompt) startTapPrompt.classList.add('show');
   document.getElementById('pauseBtnGroup').style.visibility = 'visible';
 });
 
-const btnFullscreen = document.getElementById('btnFullscreen');
-if (btnFullscreen) {
+const fsBtns = [
+  document.getElementById('btnFullscreen'),
+  document.getElementById('btnFullscreenPause')
+].filter(Boolean);
+if (fsBtns.length) {
   const syncFullscreenBtn = () => {
     const isFs = !!(document.fullscreenElement || document.webkitFullscreenElement);
-    btnFullscreen.classList.toggle('active', isFs);
-    btnFullscreen.title = isFs ? 'Keluar Layar Penuh' : 'Layar Penuh';
-    const expEl = document.getElementById('fsIconExpand');
-    const cmpEl = document.getElementById('fsIconCompress');
-    if (expEl) expEl.style.display = isFs ? 'none' : '';
-    if (cmpEl) cmpEl.style.display = isFs ? '' : 'none';
+    fsBtns.forEach(btn => {
+      btn.classList.toggle('active', isFs);
+      btn.title = isFs ? 'Keluar Layar Penuh' : 'Layar Penuh';
+    });
+    document.querySelectorAll('.fs-icon-expand').forEach(el => { el.style.display = isFs ? 'none' : ''; });
+    document.querySelectorAll('.fs-icon-compress').forEach(el => { el.style.display = isFs ? '' : 'none'; });
     updateViewportLayout();
     setTimeout(updateViewportLayout, 80);
     setTimeout(updateViewportLayout, 260);
   };
-  btnFullscreen.addEventListener('click', (e) => {
+  const onToggleFullscreen = (e) => {
     e.stopPropagation();
     const docEl = document.documentElement;
     const isFs = !!(document.fullscreenElement || document.webkitFullscreenElement);
@@ -617,17 +664,23 @@ if (btnFullscreen) {
         document.webkitExitFullscreen();
       }
     }
-  });
+  };
+  fsBtns.forEach(btn => btn.addEventListener('click', onToggleFullscreen));
   document.addEventListener('fullscreenchange', syncFullscreenBtn);
   document.addEventListener('webkitfullscreenchange', syncFullscreenBtn);
 }
 
-const btnRotate = document.getElementById('btnRotate');
-if (btnRotate) {
+const rotateBtns = [
+  document.getElementById('btnRotate'),
+  document.getElementById('btnRotatePause')
+].filter(Boolean);
+if (rotateBtns.length) {
   const syncRotateBtn = () => {
     const isLandscape = window.innerWidth > window.innerHeight;
-    btnRotate.classList.toggle('active', isLandscape);
-    btnRotate.title = isLandscape ? 'Ubah ke Mode Potret' : 'Ubah ke Mode Landscape';
+    rotateBtns.forEach(btn => {
+      btn.classList.toggle('active', isLandscape);
+      btn.title = isLandscape ? 'Ubah ke Mode Potret' : 'Ubah ke Mode Landscape';
+    });
   };
   syncRotateBtn();
   window.addEventListener('resize', syncRotateBtn);
@@ -636,7 +689,7 @@ if (btnRotate) {
     setTimeout(updateViewportLayout, 120);
   });
 
-  btnRotate.addEventListener('click', async (e) => {
+  const onToggleRotate = async (e) => {
     e.stopPropagation();
     const currentlyLandscape = window.innerWidth > window.innerHeight;
     const targetOrientation = currentlyLandscape ? 'portrait' : 'landscape';
@@ -668,7 +721,8 @@ if (btnRotate) {
       syncRotateBtn();
       updateViewportLayout();
     }, 140);
-  });
+  };
+  rotateBtns.forEach(btn => btn.addEventListener('click', onToggleRotate));
 }
 
 const pauseModal = document.getElementById('pauseModal');
@@ -686,6 +740,13 @@ function togglePause() {
     state.steerInput = 0;
     state.braking = false;
     touchRing.style.display = 'none';
+    const distNow = Math.max(0, Math.floor(-state.z));
+    if (distNow > (runtime.bestDistance || 0)) runtime.bestDistance = distNow;
+    saveBestDistance(runtime.bestDistance);
+    const pDist = document.getElementById('pauseDistVal');
+    const pBest = document.getElementById('pauseBestVal');
+    if (pDist) pDist.textContent = `${distNow.toLocaleString('id-ID')} m`;
+    if (pBest) pBest.textContent = `${Math.floor(runtime.bestDistance || 0).toLocaleString('id-ID')} m`;
     pauseModal.classList.add('show');
   }
 }
@@ -705,6 +766,9 @@ document.getElementById('btnRestartPause').addEventListener('click', (e) => {
   state.started = true;
   pauseModal.classList.remove('show');
   resetRun();
+  state.waitingFirstTouch = true;
+  state.speed = 0;
+  if (startTapPrompt) startTapPrompt.classList.add('show');
   document.getElementById('pauseBtnGroup').style.visibility = 'visible';
 });
 document.getElementById('btnSettingsPause').addEventListener('click', (e) => {
@@ -728,3 +792,125 @@ export function clearGestureState() {
   mouseGestureActive = false;
   if (touchRing) touchRing.style.display = 'none';
 }
+
+
+const btnMenuAudio = document.getElementById('btnMenuAudio');
+if (btnMenuAudio) {
+  btnMenuAudio.addEventListener('click', (e) => {
+    e.stopPropagation();
+    initAudio();
+    state.audioEnabled = !state.audioEnabled;
+    syncMenuToggles();
+  });
+}
+
+document.querySelectorAll('.ts-sky-card').forEach((card) => {
+  card.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const val = card.dataset.sky;
+    if (!val || !SKY_PRESETS[val]) return;
+    applyPresetSkyAsset(val);
+    const d = SKY_PRESETS[val].defaults;
+    if (d) {
+      state.fogEnabled = !!d.fogEnabled;
+      state.fovDeg = d.fovDeg;
+      state.gameSharpness = d.gameSharpness;
+      state.gameBrightness = d.gameBrightness;
+      state.sunAngleDeg = d.sunAngleDeg;
+      state.domePitchDeg = d.domePitchDeg;
+      state.domeYawDeg = d.domeYawDeg;
+      applyFogState();
+      updateViewportLayout();
+      applyDomeTransform();
+      applyColorSharpness(true);
+      saveSettings({ skyPreset: val, ...d });
+    } else {
+      saveSettings({ skyPreset: val });
+    }
+    syncMenuToggles();
+  });
+});
+
+
+function goToMainMenu() {
+  const distNow = Math.max(0, Math.floor(-state.z));
+  if (distNow > (runtime.bestDistance || 0)) runtime.bestDistance = distNow;
+  saveBestDistance(runtime.bestDistance);
+  state.paused = false;
+  state.started = false;
+  state.waitingFirstTouch = false;
+  state.crashed = false;
+  state.speed = 0;
+  pauseModal.classList.remove('show');
+  const cm = document.getElementById('crashModal');
+  if (cm) cm.style.display = 'none';
+  if (startTapPrompt) startTapPrompt.classList.remove('show');
+  document.getElementById('hud').style.opacity = '0';
+  document.getElementById('pauseBtnGroup').style.visibility = 'hidden';
+  resetRun();
+  state.started = false;
+  state.speed = 0;
+  state.menuCamYaw = 0;
+  state.menuCamPitch = 0;
+  syncMenuToggles();
+  titleScreen.classList.remove('hidden');
+}
+
+const btnHomePause = document.getElementById('btnHomePause');
+if (btnHomePause) {
+  btnHomePause.addEventListener('click', (e) => {
+    e.stopPropagation();
+    goToMainMenu();
+  });
+}
+
+const btnHomeCrash = document.getElementById('btnHomeCrash');
+if (btnHomeCrash) {
+  btnHomeCrash.addEventListener('click', (e) => {
+    e.stopPropagation();
+    goToMainMenu();
+  });
+}
+
+
+// Drag kamera 360° horizontal (vertikal terbatas) HANYA saat di menu awal
+let _menuDragActive = false; state.menuDragging = false;
+let _menuDragLastX = 0;
+let _menuDragLastY = 0;
+function isMenuControlTarget(el) {
+  return !!(el && el.closest && el.closest('.dh-dock, .dh-top, button, a, input, select, .sub-modal'));
+}
+titleScreen.addEventListener('touchstart', (e) => {
+  if (state.started || isMenuControlTarget(e.target) || !e.touches.length) return;
+  _menuDragActive = true; state.menuDragging = true;
+  _menuDragLastX = e.touches[0].clientX;
+  _menuDragLastY = e.touches[0].clientY;
+}, { passive: true });
+titleScreen.addEventListener('touchmove', (e) => {
+  if (!_menuDragActive || state.started || !e.touches.length) return;
+  const dx = e.touches[0].clientX - _menuDragLastX;
+  const dy = e.touches[0].clientY - _menuDragLastY;
+  _menuDragLastX = e.touches[0].clientX;
+  _menuDragLastY = e.touches[0].clientY;
+  state.menuCamYaw = (state.menuCamYaw || 0) + dx * 0.0055;
+  state.menuCamPitch = Math.max(-0.38, Math.min(0.45, (state.menuCamPitch || 0) + dy * 0.0038));
+}, { passive: true });
+titleScreen.addEventListener('touchend', () => { _menuDragActive = false; state.menuDragging = false; });
+titleScreen.addEventListener('touchcancel', () => { _menuDragActive = false; state.menuDragging = false; });
+
+titleScreen.addEventListener('mousedown', (e) => {
+  if (state.started || isMenuControlTarget(e.target)) return;
+  _menuDragActive = true; state.menuDragging = true;
+  _menuDragLastX = e.clientX;
+  _menuDragLastY = e.clientY;
+});
+window.addEventListener('mousemove', (e) => {
+  if (!_menuDragActive || state.started) return;
+  const dx = e.clientX - _menuDragLastX;
+  const dy = e.clientY - _menuDragLastY;
+  _menuDragLastX = e.clientX;
+  _menuDragLastY = e.clientY;
+  state.menuCamYaw = (state.menuCamYaw || 0) + dx * 0.0055;
+  state.menuCamPitch = Math.max(-0.38, Math.min(0.45, (state.menuCamPitch || 0) + dy * 0.0038));
+});
+window.addEventListener('mouseup', () => { _menuDragActive = false; state.menuDragging = false; });

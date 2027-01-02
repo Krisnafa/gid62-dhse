@@ -9,7 +9,7 @@ import { BARRIER_HEIGHT, ramps, setFenceSegmentMatrices, placeRampAligned } from
 import { updateCones } from '../world/cones.js';
 import { isNearBasecamp, updateBasecampAndFlags } from '../world/basecamp.js';
 import { updateBridge } from '../world/bridge.js';
-import { bikeGroundShadow, brakeLeverRefs, detWheels, detachedBike, detachedRotVel, detachedVel, forkLowerSlider, forkSteerGroup, frontWheelPivot, indexFingerRefs, wheelRadius } from '../entities/bikeRig.js';
+import { bikeRig, bikeGroundShadow, brakeLeverRefs, detWheels, detachedBike, detachedRotVel, detachedVel, forkLowerSlider, forkSteerGroup, frontWheelPivot, indexFingerRefs, wheelRadius } from '../entities/bikeRig.js';
 import { hikers } from '../entities/hikers.js';
 import { updateSmokeSprites } from './controlsAndUI.js';
 import { updateDirtDust } from '../world/dust.js';
@@ -19,6 +19,8 @@ import { getSafeHikerZ, resetRun, triggerPlayerCrash } from './worldReset.js';
 // 13. FISIKA & LOOP RENDERING 60 FPS
 // ==========================================
 const elSpeed = document.getElementById('speedVal');
+const elSpeedBarFill = document.getElementById('speedBarFill');
+const elHudBestVal = document.getElementById('hudBestVal');
 const elDist = document.getElementById('distText');
 const elCrashTapPrompt = document.getElementById('crashTapPrompt');
 
@@ -54,7 +56,7 @@ function animate(now) {
     if (state.started) state.frameCount = (state.frameCount || 0) + 1;
   }
 
-  if (state.started && !state.paused && !state.crashed) {
+  if (state.started && !state.paused && !state.crashed && !state.waitingFirstTouch) {
     state.pedalPulseTimer = Math.max(0, state.pedalPulseTimer - dt);
     state.brakePulseTimer = Math.max(0, state.brakePulseTimer - dt);
     state.rampCooldown = Math.max(0, state.rampCooldown - dt);
@@ -74,13 +76,13 @@ function animate(now) {
     const slopeDrop = Math.max(-0.55, Math.min(0.65, (yNow - yAhead) / 2.0));
 
     let accel = slopeDrop * 16.0;
-    if (isPedaling && state.grounded) accel += 11.0;
+    if (isPedaling && state.grounded) accel += 5.5;
     if (isBraking && state.grounded) accel -= 22.0;
 
     const drag = 0.23;
     accel -= state.speed * drag;
 
-    state.speed = Math.max(3.0, Math.min(31.5, state.speed + accel * dt));
+    state.speed = Math.max(0, Math.min(31.5, state.speed + accel * dt));
 
     const turnRate = 1.75 * (0.58 + 0.42 * Math.min(1, state.speed / 15));
     state.heading -= state.steerSmooth * turnRate * dt;
@@ -179,7 +181,18 @@ function animate(now) {
     state.crashTimer += dt;
   }
 
-  if (state.crashed && state.crashType === 'BARRIER') {
+  bikeRig.visible = state.started && !state.crashed;
+  if (!state.started) {
+    if (!state.menuDragging) {
+      state.menuCamYaw = ((state.menuCamYaw || 0) - dt * 0.14) % (Math.PI * 2);
+    }
+    const baseMenuY = getTerrainHeight(state.x, state.z) + 1.85;
+    camera.position.set(state.x, Math.max(baseMenuY, state.y + 1.85), state.z);
+    camera.rotation.order = 'YXZ';
+    camera.rotation.y = state.menuCamYaw || 0;
+    camera.rotation.x = Math.max(-0.38, Math.min(0.45, state.menuCamPitch || 0));
+    camera.rotation.z = 0;
+  } else if (state.crashed && state.crashType === 'BARRIER') {
     if (state.camThrowActive && !state.paused) {
       state.camThrowProgress = Math.min(1, state.camThrowProgress + dt / state.camThrowDuration);
       if (state.camThrowProgress >= 1) state.camThrowActive = false;
@@ -299,7 +312,7 @@ function animate(now) {
     }
   }
 
-  if (state.started && !state.paused && !state.crashed) {
+  if (state.started && !state.paused && !state.crashed && !state.waitingFirstTouch) {
     frontWheelPivot.rotation.x -= (state.speed / wheelRadius) * dt * 0.65;
   }
 
@@ -572,8 +585,17 @@ function animate(now) {
 
   const kmh = state.started ? Math.round(state.speed * 3.6) : 0;
   elSpeed.textContent = kmh;
+  if (elSpeedBarFill) elSpeedBarFill.style.width = `${Math.min(100, Math.round((kmh / 115) * 100))}%`;
+  if (elHudBestVal) elHudBestVal.textContent = `BEST ${Math.floor(runtime.bestDistance || 0)} m`;
 
   const traveled = state.started ? Math.max(0, Math.floor(-state.z)) : 0;
+  state.distance = traveled;
+  if (state.started && traveled > (runtime.bestDistance || 0)) {
+    runtime.bestDistance = traveled;
+    if (traveled % 5 === 0 || state.crashed) {
+      saveBestDistance(traveled);
+    }
+  }
   elDist.textContent = `${traveled} m`;
 
   if (!state.paused) {
