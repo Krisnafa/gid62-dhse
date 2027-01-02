@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-<title>Downhill - Mt. Edition</title>
+<title>Slamet Downhill 3D — Photorealistic Edition</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Roboto:ital,wght@0,700;0,900;1,900&display=swap" rel="stylesheet">
@@ -16,11 +16,6 @@
 <input type="file" id="domeFileInput" accept="image/*" style="display:none">
 
 <div id="topControls">
-  <div class="btn-group">
-    <button class="icon-btn" id="btnFullscreen" title="Layar Penuh" aria-label="Layar Penuh"><svg id="fsIconExpand" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg><svg id="fsIconCompress" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="display:none;"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="10" y1="14" x2="3" y2="21"/></svg></button>
-    <button class="icon-btn" id="btnRotate" title="Putar Layar (Potret / Landscape)" aria-label="Putar Layar"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><polyline points="21 3 21 8 16 8"/><rect x="9" y="8" width="6" height="8" rx="1.2"/></svg></button>
-  </div>
-
   <div class="btn-group" id="pauseBtnGroup">
     <button class="icon-btn" id="btnPause" title="Jeda Permainan" style="font-size:15px;letter-spacing:1px;">II</button>
   </div>
@@ -32,12 +27,20 @@
       <div class="telemetry">
         <div class="speed-row">
           <span id="speedVal">0</span>
-          <span class="speed-unit">km/h</span>
+          <span class="speed-unit">KM/H</span>
         </div>
-        <div id="distText">0 m</div>
+        <div class="speed-bar"><div class="speed-bar-fill" id="speedBarFill"></div></div>
+        <div class="dist-row">
+          <span id="distText">0 m</span>
+          <span class="hud-best" id="hudBestVal">BEST 0 m</span>
+        </div>
       </div>
     </div>
   </div>
+</div>
+
+<div id="startTapPrompt" class="start-tap-prompt">
+  <div class="start-tap-pill">SENTUH LAYAR UNTUK MULAI</div>
 </div>
 
 <div id="steerZone">
@@ -58,9 +61,60 @@
 </div>
 
 <div id="titleScreen">
-  <button class="menu-btn cartoon-font" id="btnRide">Ride!!</button>
-  <button class="menu-btn cartoon-font sub-menu-btn" id="btnOpenSettings">Pengaturan</button>
-  <button class="menu-btn cartoon-font sub-menu-btn" id="btnOpenAbout">Tentang</button>
+  <div class="dh-top">
+    <div class="dh-best">
+      <span class="dh-best-label">REKOR</span>
+      <span class="dh-best-val" id="menuBestDistTop">0 m</span>
+    </div>
+    <button class="dh-sound-chip" id="btnMenuAudio" aria-label="Suara" title="Suara">
+      <svg id="menuAudioOnIcon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+      <svg id="menuAudioOffIcon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="display:none;"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
+      <span>AUDIO</span>
+    </button>
+  </div>
+
+  <div class="dh-brand">
+    <div class="dh-tag">JAWA TENGAH &bull; 3.428 MDPL</div>
+    <h1 class="dh-title">DOWNHILL</h1>
+    <div class="dh-rule"></div>
+    <div class="dh-sub">Mt. Slamet Edition</div>
+  </div>
+
+  <div class="dh-spacer"></div>
+
+  <div class="dh-dock">
+    <div class="dh-sky-head">
+      <span>SUASANA JALUR</span>
+      <span class="dh-sky-cur" id="menuSkyLabel">Pagi Emas</span>
+    </div>
+    <div class="dh-sky-grid">
+      <button class="ts-sky-card dh-sky-tile" data-sky="assets/sky_slamet_golden.webp" title="Pagi Emas">
+        <img src="assets/sky_slamet_golden.webp" alt="Pagi Emas" loading="lazy">
+        <span>Pagi</span>
+      </button>
+      <button class="ts-sky-card dh-sky-tile" data-sky="assets/sky_slamet_cerah.webp" title="Langit Cerah">
+        <img src="assets/sky_slamet_cerah.webp" alt="Langit Cerah" loading="lazy">
+        <span>Cerah</span>
+      </button>
+      <button class="ts-sky-card dh-sky-tile" data-sky="assets/sky_slamet_senja.webp" title="Senja Merona">
+        <img src="assets/sky_slamet_senja.webp" alt="Senja Merona" loading="lazy">
+        <span>Senja</span>
+      </button>
+      <button class="ts-sky-card dh-sky-tile" data-sky="assets/sky_slamet_kabut.webp" title="Kabut Gunung">
+        <img src="assets/sky_slamet_kabut.webp" alt="Kabut Gunung" loading="lazy">
+        <span>Kabut</span>
+      </button>
+    </div>
+
+    <button class="dh-play" id="btnRide">MULAI KAYUH</button>
+
+    <div class="dh-sub-row">
+      <button class="dh-sec dh-icon-btn" id="btnFullscreen" title="Layar Penuh" aria-label="Layar Penuh"><svg id="fsIconExpand" class="fs-icon-expand" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg><svg id="fsIconCompress" class="fs-icon-compress" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="display:none;"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="10" y1="14" x2="3" y2="21"/></svg></button>
+      <button class="dh-sec dh-icon-btn" id="btnRotate" title="Putar Layar (Potret / Landscape)" aria-label="Putar Layar"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><polyline points="21 3 21 8 16 8"/><rect x="9" y="8" width="6" height="8" rx="1.2"/></svg></button>
+      <button class="dh-sec dh-icon-btn" id="btnOpenSettings" title="Pengaturan" aria-label="Pengaturan"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
+      <button class="dh-sec dh-icon-btn" id="btnOpenAbout" title="Tentang" aria-label="Tentang"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg></button>
+    </div>
+  </div>
 </div>
 
 <div class="sub-modal" id="settingsModal">
@@ -82,10 +136,10 @@
         </div>
         <div style="display:flex;gap:6px;align-items:center;">
           <select id="skyPresetSelect" style="flex:1;padding:7px 10px;border-radius:8px;border:1px solid rgba(255,255,255,0.22);background:#121814;color:#fff;font-weight:700;font-size:13px;cursor:pointer;">
-            <option value="assets/sky_slamet_golden.webp">Pagi</option>
-            <option value="assets/sky_slamet_cerah.webp">Siang</option>
-            <option value="assets/sky_slamet_senja.webp">Sore</option>
-            <option value="assets/sky_slamet_kabut.webp">Kabut</option>
+            <option value="assets/sky_slamet_golden.webp">Pagi Emas Slamet</option>
+            <option value="assets/sky_slamet_cerah.webp">Langit Cerah Siang</option>
+            <option value="assets/sky_slamet_senja.webp">Senja Merona</option>
+            <option value="assets/sky_slamet_kabut.webp">Kabut Pegunungan</option>
             <option value="custom">Kustom (Upload File)</option>
           </select>
           <button class="setting-toggle" id="toggleDomeModal" title="Upload Foto 360°">FILE</button>
@@ -150,10 +204,31 @@
 </div>
 
 <div id="pauseModal">
-  <button class="menu-btn cartoon-font sub-menu-btn" id="btnResumePause">Lanjut</button>
-  <button class="menu-btn cartoon-font sub-menu-btn" id="btnRestartPause">Mulai Ulang</button>
-  <button class="menu-btn cartoon-font sub-menu-btn" id="btnSettingsPause">Pengaturan</button>
-  <button class="menu-btn cartoon-font sub-menu-btn" id="btnAboutPause">Tentang</button>
+  <div class="dh-pause-card">
+    <div class="dh-pause-eyebrow">DIJEDA</div>
+    <div class="dh-pause-stats">
+      <div class="dh-pstat">
+        <span class="dh-pstat-label">JARAK</span>
+        <span class="dh-pstat-val" id="pauseDistVal">0 m</span>
+      </div>
+      <div class="dh-pstat-div"></div>
+      <div class="dh-pstat">
+        <span class="dh-pstat-label">REKOR</span>
+        <span class="dh-pstat-val dh-pstat-gold" id="pauseBestVal">0 m</span>
+      </div>
+    </div>
+    <button class="dh-play" id="btnResumePause">LANJUT</button>
+    <div class="dh-pause-grid">
+      <button class="dh-sec" id="btnRestartPause">Mulai Ulang</button>
+      <button class="dh-sec" id="btnSettingsPause">Pengaturan</button>
+      <button class="dh-sec" id="btnAboutPause">Tentang</button>
+      <button class="dh-sec dh-sec-home" id="btnHomePause">Menu Utama</button>
+    </div>
+    <div class="dh-pause-util">
+      <button class="dh-sec dh-icon-btn" id="btnFullscreenPause" title="Layar Penuh" aria-label="Layar Penuh"><svg class="fs-icon-expand" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg><svg class="fs-icon-compress" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="display:none;"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="10" y1="14" x2="3" y2="21"/></svg></button>
+      <button class="dh-sec dh-icon-btn" id="btnRotatePause" title="Putar Layar (Potret / Landscape)" aria-label="Putar Layar"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><polyline points="21 3 21 8 16 8"/><rect x="9" y="8" width="6" height="8" rx="1.2"/></svg></button>
+    </div>
+  </div>
 </div>
 
 <div id="crashTapPrompt" style="position:fixed;left:50%;bottom:18%;transform:translateX(-50%);z-index:22;display:none;pointer-events:none;text-align:center;text-shadow:0 2px 10px rgba(0,0,0,0.95);">
@@ -164,7 +239,10 @@
   <div class="modal-card">
     <h2>TERJATUH!</h2>
     <p id="crashDesc">Sepeda terlepas dan meluncur jauh ke depan.</p>
-    <button class="primary-btn" id="btnRestartCrash">MULAI ULANG</button>
+    <div class="dh-crash-btns">
+      <button class="primary-btn" id="btnRestartCrash">MULAI ULANG</button>
+      <button class="dh-sec dh-sec-home" id="btnHomeCrash">Menu Utama</button>
+    </div>
   </div>
 </div>
 
