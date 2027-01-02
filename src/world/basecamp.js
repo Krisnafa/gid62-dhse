@@ -81,14 +81,14 @@ function createSignTex(line1, line2, bgHex, borderHex, fgHex) {
     ctx.textBaseline = 'middle';
     ctx.fillStyle = fgHex;
     if (line2) {
-      ctx.font = 'bold 30px sans-serif';
+      ctx.font = 'bold 32px sans-serif';
       ctx.fillText(line1, w / 2, 34, w - 24);
       ctx.fillStyle = borderHex;
-      ctx.font = 'bold 20px sans-serif';
+      ctx.font = 'bold 22px sans-serif';
       ctx.fillText(line2, w / 2, 68, w - 24);
     } else {
-      ctx.font = 'bold 26px sans-serif';
-      ctx.fillText(line1, w / 2, h / 2);
+      ctx.font = 'bold 28px sans-serif';
+      ctx.fillText(line1, w / 2, h / 2, w - 24);
     }
   });
 }
@@ -501,7 +501,7 @@ function buildBasecamp() {
     g.add(beam);
 
     const bannerMat = new THREE.MeshLambertMaterial({
-      map: createSignTex('POS ATAP PLAWANGAN', 'Baturaden Lestari • 3.115-mdpl', '#1a2e1d', '#f5b82e', '#ffffff'),
+      map: createSignTex('POS ATAP PLAWANGAN', 'VIA BATURADEN LESTARI 3.428-mdpl', '#1a2e1d', '#f5b82e', '#ffffff'),
       side: THREE.DoubleSide
     });
     const banner = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.92, 0.1), bannerMat);
@@ -514,9 +514,9 @@ function buildBasecamp() {
   }
 
   // --- Tata Letak Zona 0–1000 m ---
-  addStandaloneFlagPole(-14, -1, 4.35, 7.8, 2.1, 1.35);
+  addStandaloneFlagPole(8, -1, 4.35, 7.8, 2.1, 1.35);
   addPosJaga(-18, 1, 5.35, 'POS 1 BASECAMP', '0 m • START');
-  addGapuraStart(-24);
+  addGapuraStart(-8);
   addGubuk(-38, -1, 5.5, 'blue', true);
   addTent(-48, 1, 5.2, 'dome', 'orange', true);
   addCampfireRing(-53, 1, 5.1);

@@ -135,6 +135,7 @@ function initEndlessTerrain() {
 
     const mesh = new THREE.Mesh(geo, terrainMat);
     mesh.receiveShadow = true;
+    mesh.frustumCulled = false;
     scene.add(mesh);
     const startZ = 30 - i * CHUNK_LEN;
     terrainChunks.push({ mesh, startZ, endZ: startZ - CHUNK_LEN });
