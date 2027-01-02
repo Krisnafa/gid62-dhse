@@ -5,7 +5,7 @@ import { SKY_PRESETS, applyPresetSkyAsset } from './world/skyDome.js';
 import { populateWorld } from './world/vegetation.js';
 import { initBridge } from './world/bridge.js';
 import { registerUiHooks } from './systems/uiHooks.js';
-import { resetWorldPositions } from './systems/worldReset.js';
+import { resetWorldPositions, resetRun } from './systems/worldReset.js';
 import {
   skyPresetLabel,
   syncMenuToggles,
@@ -55,6 +55,9 @@ registerUiHooks({
 applyGraphicsQuality(runtime.graphicsQuality);
 populateWorld();
 initBridge();
+resetRun();
+state.started = false;
+state.speed = 0;
 applyPresetSkyAsset(runtime.currentSkyPreset);
 applyFogState();
 applyColorSharpness(true);
